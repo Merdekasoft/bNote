@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4A4A4A" />
+      <stop offset="100%" stop-color="#404040" />
+    </linearGradient>
+
+    
+    <linearGradient id="orangeLeft" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF8C00" />
+      <stop offset="100%" stop-color="#FFA500" />
+    </linearGradient>
+
+    
+    <linearGradient id="orangeRight" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFA000" />
+      <stop offset="100%" stop-color="#FF8500" />
+    </linearGradient>
+
+    
+    <linearGradient id="orangeMid" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF9500" />
+      <stop offset="60%" stop-color="#FF8400" />
+      <stop offset="100%" stop-color="#D96200" />
+    </linearGradient>
+
+    
+    <linearGradient id="shadowTop" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B84A00" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#FF9900" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="16" y="16" width="480" height="480" rx="56" ry="56" fill="url(#bgGrad)" />
+
+  
+  <g stroke-linejoin="round" stroke-linecap="round">
+    
+    
+    <path d="M 86 382 
+             L 155 142 
+             C 158 132 167 126 177 126 
+             L 228 126 
+             C 238 126 246 132 249 142 
+             L 184 382 
+             C 181 391 173 396 164 396 
+             L 98 396 
+             C 88 396 83 390 86 382 Z" fill="url(#orangeLeft)" />
+
+    
+    <path d="M 358 126 
+             L 416 126 
+             C 426 126 432 134 429 144 
+             L 357 382 
+             C 354 391 346 396 336 396 
+             L 278 396 
+             L 342 142 
+             C 345 132 350 126 358 126 Z" fill="url(#orangeRight)" />
+
+    
+    <polygon points="295,295 344,195 316,295" fill="url(#shadowTop)" opacity="0.55" />
+
+    
+    <path d="M 164 134 
+             C 167 128 173 126 180 126 
+             L 242 126 
+             C 251 126 258 132 261 140 
+             L 351 378 
+             C 355 388 349 396 338 396 
+             L 272 396 
+             C 263 396 256 390 253 382 Z" fill="url(#orangeMid)" />
+
+  </g>
+</svg>
