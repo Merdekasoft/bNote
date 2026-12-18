@@ -2,11 +2,15 @@
 
 Editor teks sederhana untuk B-OS. Qt6 murni (tanpa KDE Frameworks), tanpa titlebar sistem.
 
+![bNote Screenshot](screenshots/bnote.png)
+
 ## Build
 
-    sudo apt install build-essential cmake ninja-build qt6-base-dev libqt6svg6-dev
-    cmake -S . -B build -G Ninja && cmake --build build
-    sudo cmake --install build        # bnote, .desktop, ikon
+```bash
+sudo apt install build-essential cmake ninja-build qt6-base-dev libqt6svg6-dev
+cmake -S . -B build -G Ninja && cmake --build build
+sudo cmake --install build        # bnote, .desktop, ikon
+```
 
 Dependensi runtime: libqt6widgets6, libqt6svg6, libqt6printsupport6, libqt6network6.
 
@@ -22,7 +26,13 @@ Dependensi runtime: libqt6widgets6, libqt6svg6, libqt6printsupport6, libqt6netwo
 
 ## Tes
 
-    cmake -S . -B build -G Ninja -DBNOTE_BUILD_TESTS=ON && cmake --build build
-    QT_QPA_PLATFORM=offscreen build/bnote_tests
+```bash
+cmake -S . -B build -G Ninja -DBNOTE_BUILD_TESTS=ON && cmake --build build
+QT_QPA_PLATFORM=offscreen build/bnote_tests
+```
 
 Terjemahan Sunda dan Jawa adalah upaya terbaik; sebaiknya dicek penutur asli (src/translator.cpp).
+
+## Lisensi
+
+GPL-3.0-or-later

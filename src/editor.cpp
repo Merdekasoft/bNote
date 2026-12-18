@@ -2098,13 +2098,32 @@ void Editor::handleEnter()
             break;
     }
 
+    // Brace expansion: "{}" with the caret between the two braces.
+    bool braceExpand = (lineText == QLatin1String("{}")) && (cursor.positionInBlock() == 1);
+
     cursor.insertBlock();
-    if (indent > 0) {
+    if (braceExpand) {
         if (m_insertSpaces)
-            cursor.insertText(QString(indent, QChar(' ')));
+            cursor.insertText(QString(m_tabWidth, QChar(' ')));
         else
-            cursor.insertText(QString(indent / m_tabWidth, QChar('\t')));
+            cursor.insertText(QChar('\t'));
+        cursor.insertBlock(); // split off the trailing "}"
+        // Place caret on the indented line, after the indentation.
+        cursor.movePosition(QTextCursor::PreviousBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock);
+    } else {
+        int extraIndent = 0;
+        if (!lineText.isEmpty() && lineText.endsWith(QLatin1Char('{')))
+            extraIndent = m_insertSpaces ? m_tabWidth : 1;
+        int totalIndent = indent + extraIndent;
+        if (totalIndent > 0) {
+            if (m_insertSpaces)
+                cursor.insertText(QString(totalIndent, QChar(' ')));
+            else
+                cursor.insertText(QString(totalIndent, QChar('\t')));
+        }
     }
+    setTextCursor(cursor);
 }
 
 void Editor::smartHome(bool select)
@@ -2194,21 +2213,50 @@ void Editor::moveLines(int direction)
     if (direction > 0 && endLine >= blockCount() - 1)
         return;
 
-    cursor.beginEditBlock();
-    for (int i = (direction > 0 ? endLine : startLine); 
-         direction > 0 ? i >= startLine : i <= endLine; 
-         direction > 0 ? --i : ++i) {
-        QTextBlock block = document()->findBlockByNumber(i);
-        QString text = block.text();
-        QTextCursor bc(block);
-        bc.select(QTextCursor::LineUnderCursor);
-        bc.removeSelectedText();
+    int insertPos = startLine + direction;
+    if (insertPos < 0)
+        insertPos = 0;
 
-        QTextBlock targetBlock = document()->findBlockByNumber(i + direction);
-        QTextCursor tc(targetBlock);
+    // Collect line texts before removal
+    QStringList lines;
+    for (int i = startLine; i <= endLine; ++i)
+        lines << document()->findBlockByNumber(i).text();
+
+    cursor.beginEditBlock();
+
+    // Remove lines from bottom to top to avoid index shifting.
+    // Select the entire block (including its newline separator) so the block
+    // is removed entirely instead of leaving an empty paragraph behind.
+    for (int i = endLine; i >= startLine; --i) {
+        QTextBlock block = document()->findBlockByNumber(i);
+        QTextCursor bc(document());
+        bc.setPosition(block.position());
+        bc.setPosition(block.position() + block.length(), QTextCursor::KeepAnchor);
+        bc.removeSelectedText();
+    }
+
+    // Insert at target position (clamped to block count)
+    int blockCnt = blockCount();
+    if (insertPos > blockCnt)
+        insertPos = blockCnt;
+    QTextBlock targetBlock = (insertPos < blockCnt) ? document()->findBlockByNumber(insertPos) : QTextBlock();
+    QTextCursor tc(targetBlock);
+    if (targetBlock.isValid())
         tc.movePosition(QTextCursor::StartOfLine);
+    else
+        tc.movePosition(QTextCursor::End);
+    for (const QString &text : lines) {
         tc.insertText(text + QChar('\n'));
     }
+
+    // Place caret on the first moved line so repeated up/down moves work.
+    QTextBlock movedBlock = document()->findBlockByNumber(insertPos);
+    if (movedBlock.isValid()) {
+        QTextCursor nc(movedBlock);
+        nc.movePosition(QTextCursor::StartOfLine);
+        setTextCursor(nc);
+    }
+
     cursor.endEditBlock();
 }
 
@@ -2252,7 +2300,12 @@ void Editor::toUpperCase()
     QTextCursor cursor = textCursor();
     if (!cursor.hasSelection())
         return;
+    int selStart = cursor.selectionStart();
+    int selEnd = cursor.selectionEnd();
     cursor.insertText(cursor.selectedText().toUpper());
+    cursor.setPosition(selStart);
+    cursor.setPosition(selEnd, QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
 }
 
 void Editor::toLowerCase()
@@ -2262,7 +2315,12 @@ void Editor::toLowerCase()
     QTextCursor cursor = textCursor();
     if (!cursor.hasSelection())
         return;
+    int selStart = cursor.selectionStart();
+    int selEnd = cursor.selectionEnd();
     cursor.insertText(cursor.selectedText().toLower());
+    cursor.setPosition(selStart);
+    cursor.setPosition(selEnd, QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
 }
 
 void Editor::sortLines()

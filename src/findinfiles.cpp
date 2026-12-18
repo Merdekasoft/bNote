@@ -240,6 +240,12 @@ void FindInFiles::setupUi()
     m_cancelBtn->setEnabled(false);
     searchRow->addWidget(m_cancelBtn);
 
+    m_closeBtn = new QToolButton(this);
+    m_closeBtn->setText(TR("Close"));
+    m_closeBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_closeBtn->setToolTip(TR("Close Find in Files"));
+    searchRow->addWidget(m_closeBtn);
+
     layout->addLayout(searchRow);
 
     // Options row
@@ -292,6 +298,7 @@ void FindInFiles::setupUi()
         if (m_worker)
             m_worker->cancel();
     });
+    connect(m_closeBtn, &QToolButton::clicked, this, &FindInFiles::closeRequested);
     connect(m_results, &QTreeWidget::itemActivated, this, &FindInFiles::onItemActivated);
     connect(m_results, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         QTreeWidgetItem *item = m_results->itemAt(pos);
@@ -423,4 +430,5 @@ void FindInFiles::applyTheme(const Theme &theme)
     const QColor iconColor = theme.onSurfaceVariant;
     m_searchBtn->setIcon(Icons::make("search", iconColor));
     m_cancelBtn->setIcon(Icons::make("close", iconColor));
+    m_closeBtn->setIcon(Icons::make("close", iconColor));
 }

@@ -1,0 +1,124 @@
+#!/bin/sh
+set -e
+
+# Set bnote as default for all supported MIME types after installation
+if command -v xdg-mime >/dev/null 2>&1; then
+    # Text files
+    xdg-mime default bnote.desktop text/plain 2>/dev/null || true
+    xdg-mime default bnote.desktop text/markdown 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-log 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-csrc 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-c++src 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-python 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-shellscript 2>/dev/null || true
+    xdg-mime default bnote.desktop application/x-shellscript 2>/dev/null || true
+    xdg-mime default bnote.desktop application/json 2>/dev/null || true
+    xdg-mime default bnote.desktop application/xml 2>/dev/null || true
+
+    # Web/Markup
+    xdg-mime default bnote.desktop text/css 2>/dev/null || true
+    xdg-mime default bnote.desktop text/html 2>/dev/null || true
+    xdg-mime default bnote.desktop text/javascript 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-yaml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-toml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ini 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-config 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-diff 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-patch 2>/dev/null || true
+
+    # Build/Config
+    xdg-mime default bnote.desktop text/x-makefile 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-cmake 2>/dev/null || true
+
+    # Documentation
+    xdg-mime default bnote.desktop text/x-rst 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-tex 2>/dev/null || true
+
+    # Data
+    xdg-mime default bnote.desktop text/x-sql 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-csv 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-tsv 2>/dev/null || true
+
+    # Scripts
+    xdg-mime default bnote.desktop text/x-sh 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-bash 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-perl 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ruby 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-php 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-java 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-go 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-rust 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-lua 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-haskell 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-dart 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-kotlin 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-swift 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-typescript 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-scala 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-clojure 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-erlang 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-elixir 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-fish 2>/dev/null || true
+
+    # Other languages
+    xdg-mime default bnote.desktop text/x-vim 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-awk 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-sed 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-asm 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-objcsrc 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-objc++src 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-csharp 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-vb 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-fortran 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ada 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-cobol 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-pascal 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-prolog 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-lisp 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-scheme 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ocaml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-fsharp 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-verilog 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-vhdl 2>/dev/null || true
+
+    # System/Config
+    xdg-mime default bnote.desktop text/x-systemd-unit 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-meson 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ninja 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-gradle 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-maven 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-sbt 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-cabal 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-nix 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-dockerfile 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-singularity 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ansible 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-terraform 2>/dev/null || true
+
+    # Data formats
+    xdg-mime default bnote.desktop text/x-protobuf 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-thrift 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-avro 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-graphql 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-openapi 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-raml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-wsdl 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-xml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-xsl 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-xslt 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-svg 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-rss 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-atom 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-opml 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-vcard 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-vcalendar 2>/dev/null || true
+    xdg-mime default bnote.desktop text/x-ical 2>/dev/null || true
+fi
+
+# Update desktop database
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications 2>/dev/null || true
+fi
+
+exit 0

@@ -22,6 +22,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLibraryInfo>
+#include <QListWidget>
 #include <QTableWidget>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -31,6 +32,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPlainTextEdit>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QPushButton>
@@ -233,6 +235,7 @@ void MainWindow::loadSettings()
     bool bottomPanelVisible = s.value(QStringLiteral("bottomPanelVisible"), false).toBool();
     int bottomPanelTab = s.value(QStringLiteral("bottomPanelTab"), 0).toInt();
     bool buildBarVisible = s.value(QStringLiteral("buildBarVisible"), false).toBool();
+    bool minimapVisible = s.value(QStringLiteral("minimapVisible"), false).toBool();
 
     // Store for apply in createUi
     m_sidebarVisible = sidebarVisible;
@@ -241,6 +244,7 @@ void MainWindow::loadSettings()
     m_bottomPanelVisible = bottomPanelVisible;
     m_bottomPanelTab = bottomPanelTab;
     m_buildBarVisible = buildBarVisible;
+    m_minimapVisible = minimapVisible;
 
     Tr::setLanguage(m_lang);
 }
@@ -273,6 +277,8 @@ void MainWindow::saveSettings()
     if (m_bottomPanel)
         s.setValue(QStringLiteral("bottomPanelTab"), m_bottomPanel->currentIndex());
     s.setValue(QStringLiteral("buildBarVisible"), m_buildBar ? m_buildBar->isVisible() : false);
+    if (m_minimap)
+        s.setValue(QStringLiteral("minimapVisible"), m_minimap->isVisible());
     saveShortcuts();
 }
 
@@ -346,6 +352,13 @@ void MainWindow::createActions()
     m_actUpper = makeAction("Uppercase", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
     m_actLower = makeAction("Lowercase", nullptr, QKeySequence(Qt::CTRL | Qt::Key_U));
     m_actSort = makeAction("Sort Lines", nullptr, QKeySequence(Qt::Key_F9));
+    connect(m_actDeleteLine, &QAction::triggered, this, [this] { if (auto *e = current()) e->deleteLine(); });
+    connect(m_actDuplicate, &QAction::triggered, this, [this] { if (auto *e = current()) e->duplicateLine(); });
+    connect(m_actMoveUp, &QAction::triggered, this, [this] { if (auto *e = current()) e->moveLinesUp(); });
+    connect(m_actMoveDown, &QAction::triggered, this, [this] { if (auto *e = current()) e->moveLinesDown(); });
+    connect(m_actUpper, &QAction::triggered, this, [this] { if (auto *e = current()) e->toUpperCase(); });
+    connect(m_actLower, &QAction::triggered, this, [this] { if (auto *e = current()) e->toLowerCase(); });
+    connect(m_actSort, &QAction::triggered, this, [this] { if (auto *e = current()) e->sortLines(); });
 
     m_actFind = makeAction("Find\u2026", "search", QKeySequence::Find);
     connect(m_actFind, &QAction::triggered, this, [this] { showFind(false); });
@@ -461,24 +474,24 @@ void MainWindow::createActions()
     m_actPrevBookmark = makeAction("Previous Bookmark", nullptr, QKeySequence(Qt::SHIFT | Qt::Key_F2));
     m_actClearBookmarks = makeAction("Clear Bookmarks", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2));
 
-    m_actSplitVertical = makeAction("Split Vertically", nullptr, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_2));
+    m_actSplitVertical = makeAction("Split Vertically", nullptr);
     m_actSplitVertical->setVisible(false);
-    m_actSplitHorizontal = makeAction("Split Horizontally", nullptr, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_8));
+    m_actSplitHorizontal = makeAction("Split Horizontally", nullptr);
     m_actSplitHorizontal->setVisible(false);
-    m_actUnsplit = makeAction("Unsplit", nullptr, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_1));
+    m_actUnsplit = makeAction("Unsplit", nullptr);
     m_actUnsplit->setVisible(false);
-    m_actFocusGroup1 = makeAction("Focus Group 1", nullptr, QKeySequence(Qt::CTRL | Qt::Key_1));
+    m_actFocusGroup1 = makeAction("Focus Group 1", nullptr);
     m_actFocusGroup1->setVisible(false);
-    m_actFocusGroup2 = makeAction("Focus Group 2", nullptr, QKeySequence(Qt::CTRL | Qt::Key_2));
+    m_actFocusGroup2 = makeAction("Focus Group 2", nullptr);
     m_actFocusGroup2->setVisible(false);
 
     m_actInsertSnippet = makeAction("Insert Snippet\u2026", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     m_actManageSnippets = makeAction("Manage Snippets\u2026", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
 
-    m_actRecordMacro = makeAction("Record Macro", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    m_actRecordMacro = makeAction("Record Macro", nullptr);
     m_actRecordMacro->setCheckable(true);
     m_actRecordMacro->setVisible(false);
-    m_actPlayMacro = makeAction("Play Macro", nullptr, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Q));
+    m_actPlayMacro = makeAction("Play Macro", nullptr);
     m_actPlayMacro->setVisible(false);
 
     m_actBuild = makeAction("Build", nullptr, QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -570,24 +583,136 @@ void MainWindow::createActions()
         // TODO: Implement split view in Sublime style if needed
     });
     connect(m_actInsertSnippet, &QAction::triggered, this, [this] {
-        if (m_snippetManager && current()) {
-            Editor *e = current();
-            // Show snippet completion menu
-            QString language = syntaxName(e->syntax());
-            QStringList snippets = m_snippetManager->completionsForPrefix("", language);
-            if (!snippets.isEmpty()) {
-                // TODO: Show snippet selection dialog
-                // For now, just expand the first snippet
-                QTextCursor cursor = e->textCursor();
-                m_snippetManager->expandSnippet(cursor, snippets.first(), language);
-            }
+        if (!m_snippetManager || !current())
+            return;
+        Editor *e = current();
+        QString language = syntaxName(e->syntax());
+        QList<Snippet> snippets = m_snippetManager->snippetsForLanguage(language);
+        if (snippets.isEmpty())
+            return;
+
+        QDialog dlg(this);
+        dlg.setWindowTitle(TR("Insert Snippet"));
+        dlg.resize(500, 400);
+        auto *layout = new QVBoxLayout(&dlg);
+        layout->setContentsMargins(12, 12, 12, 12);
+
+        layout->addWidget(new QLabel(TR("Select a snippet to insert:"), &dlg));
+
+        auto *list = new QListWidget(&dlg);
+        for (const Snippet &snip : snippets) {
+            auto *item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(snip.trigger, snip.description));
+            item->setData(Qt::UserRole, snip.trigger);
+            list->addItem(item);
+        }
+        if (list->count() > 0)
+            list->setCurrentRow(0);
+        layout->addWidget(list);
+
+        auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+        connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        layout->addWidget(btnBox);
+
+        if (dlg.exec() == QDialog::Accepted && list->currentItem()) {
+            QString trigger = list->currentItem()->data(Qt::UserRole).toString();
+            QTextCursor cursor = e->textCursor();
+            m_snippetManager->expandSnippet(cursor, trigger, language);
         }
     });
     connect(m_actManageSnippets, &QAction::triggered, this, [this] {
-        // TODO: Show snippet manager dialog
-        if (m_snippetManager) {
-            // Placeholder for snippet management dialog
-        }
+        if (!m_snippetManager)
+            return;
+
+        QDialog dlg(this);
+        dlg.setWindowTitle(TR("Manage Snippets"));
+        dlg.resize(700, 500);
+        auto *layout = new QVBoxLayout(&dlg);
+        layout->setContentsMargins(12, 12, 12, 12);
+
+        auto *langLabel = new QLabel(TR("Language:"), &dlg);
+        auto *langCombo = new QComboBox(&dlg);
+        langCombo->addItem(TR("Global"), QVariant::fromValue(QStringLiteral("global")));
+        langCombo->addItem(TR("C++"), QVariant::fromValue(QStringLiteral("cpp")));
+        langCombo->addItem(TR("Python"), QVariant::fromValue(QStringLiteral("python")));
+        langCombo->addItem(TR("JavaScript"), QVariant::fromValue(QStringLiteral("javascript")));
+        langCombo->addItem(TR("TypeScript"), QVariant::fromValue(QStringLiteral("typescript")));
+        langCombo->addItem(TR("HTML"), QVariant::fromValue(QStringLiteral("html")));
+        langCombo->addItem(TR("CSS"), QVariant::fromValue(QStringLiteral("css")));
+        langCombo->addItem(TR("JSON"), QVariant::fromValue(QStringLiteral("json")));
+        langCombo->addItem(TR("Shell"), QVariant::fromValue(QStringLiteral("shell")));
+
+        auto *list = new QListWidget(&dlg);
+        list->setAlternatingRowColors(true);
+
+        auto refreshList = [&]() {
+            list->clear();
+            QString lang = langCombo->currentData().toString();
+            QList<Snippet> snips = m_snippetManager->snippetsForLanguage(lang);
+            for (const Snippet &snip : snips) {
+                auto *item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(snip.trigger, snip.description));
+                item->setData(Qt::UserRole, snip.trigger);
+                item->setData(Qt::UserRole + 1, snip.language);
+                item->setToolTip(snip.content);
+                list->addItem(item);
+            }
+        };
+
+        connect(langCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [refreshList]() { refreshList(); });
+        refreshList();
+        layout->addWidget(langLabel);
+        layout->addWidget(langCombo);
+        layout->addWidget(list);
+
+        auto *btnLayout = new QHBoxLayout;
+        auto *btnAdd = new QPushButton(TR("Add"), &dlg);
+        auto *btnRemove = new QPushButton(TR("Remove"), &dlg);
+        btnLayout->addWidget(btnAdd);
+        btnLayout->addWidget(btnRemove);
+        btnLayout->addStretch();
+        layout->addLayout(btnLayout);
+
+        connect(btnAdd, &QPushButton::clicked, this, [this, &dlg, langCombo, list, refreshList]() {
+            bool okTrigger, okContent, okDesc;
+            QString trigger = QInputDialog::getText(&dlg, TR("Add Snippet"), TR("Trigger:"), QLineEdit::Normal, QString(), &okTrigger);
+            if (!okTrigger || trigger.isEmpty())
+                return;
+            QString content = QInputDialog::getMultiLineText(&dlg, TR("Add Snippet"), TR("Content:"), QString(), &okContent);
+            if (!okContent)
+                return;
+            QString desc = QInputDialog::getText(&dlg, TR("Add Snippet"), TR("Description:"), QLineEdit::Normal, trigger, &okDesc);
+            if (!okDesc)
+                return;
+            QString lang = langCombo->currentData().toString();
+            Snippet snip;
+            snip.trigger = trigger;
+            snip.content = content;
+            snip.description = desc;
+            snip.language = lang;
+            m_snippetManager->addSnippet(snip);
+            refreshList();
+        });
+
+        connect(btnRemove, &QPushButton::clicked, this, [this, list, refreshList]() {
+            auto *item = list->currentItem();
+            if (!item)
+                return;
+            QString trigger = item->data(Qt::UserRole).toString();
+            QString lang = item->data(Qt::UserRole + 1).toString();
+            if (QMessageBox::question(this, TR("Remove Snippet"),
+                                      TR("Remove snippet '%1'?").arg(trigger),
+                                      QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+                m_snippetManager->removeSnippet(trigger, lang);
+                refreshList();
+            }
+        });
+
+        auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+        connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        layout->addWidget(btnBox);
+
+        dlg.exec();
     });
     connect(m_actRecordMacro, &QAction::toggled, this, [this](bool on) {
         if (m_macroRecorder) {
@@ -687,11 +812,11 @@ void MainWindow::createActions()
     m_actThemeColorScheme = makeAction("Theme / Color Scheme");
     connect(m_actThemeColorScheme, &QAction::triggered, this, &MainWindow::showThemeColorSchemeDialog);
 
-    // --- Help actions (About connected; shortcuts/diagnostics not yet implemented) ---
+    // --- Help actions ---
     m_actShortcuts = makeAction("Shortcuts");
-    connect(m_actShortcuts, &QAction::triggered, this, [] { /* TODO: implement shortcuts reference dialog */ });
+    connect(m_actShortcuts, &QAction::triggered, this, &MainWindow::showShortcutsDialog);
     m_actDiagnostics = makeAction("Diagnostics");
-    connect(m_actDiagnostics, &QAction::triggered, this, [] { /* TODO: implement diagnostics dialog */ });
+    connect(m_actDiagnostics, &QAction::triggered, this, &MainWindow::showDiagnosticsDialog);
 }
 
 void MainWindow::createMenus()
@@ -969,6 +1094,10 @@ void MainWindow::createUi()
     connect(m_projectSidebar, &ProjectSidebar::folderOpened, this, [this](const QString &path) {
         m_projectSidebar->setRootPath(path);
     });
+    connect(m_projectSidebar, &ProjectSidebar::closeRequested, this, [this] {
+        m_projectSidebar->setVisible(false);
+        m_actToggleProjectSidebar->setChecked(false);
+    });
     m_hSplitter->addWidget(m_projectSidebar);
 
     // Editor area (center): the tab widget owns the editors. An editor can only have
@@ -1011,6 +1140,12 @@ void MainWindow::createUi()
                 e->goToLine(line);
         }
     });
+    connect(m_findInFilesPanel, &FindInFiles::closeRequested, this, [this] {
+        if (m_bottomPanel) {
+            m_bottomPanel->hide();
+            m_actToggleBottomPanel->setChecked(false);
+        }
+    });
     m_bottomPanel->addTab(m_findInFilesPanel, TR("Find Results"));
 
     root->addWidget(m_bottomPanel);
@@ -1051,6 +1186,7 @@ void MainWindow::createUi()
             m_buildPanel->startBuild();
         }
     });
+    connect(m_buildBar, &BuildBar::closeRequested, this, &MainWindow::hideBuildBar);
     connect(m_buildBar, &BuildBar::buildConfigRequested, this, [this] {
         if (m_bottomPanel) {
             m_bottomPanel->setCurrentWidget(m_buildPanel);
@@ -1765,13 +1901,9 @@ bool MainWindow::openFile(const QString &path)
         target->document()->setModified(false);
     }
 
-    if (created) {
-        addEditorTab(target);
-    } else {
-        updateTabTitle(target);
-        updateTitle();
-        updateStatus();
-    }
+    updateTabTitle(target);
+    updateTitle();
+    updateStatus();
     return true;
 }
 
@@ -2033,6 +2165,19 @@ void MainWindow::updateActionStates()
     m_actRedo->setEnabled(e->document()->isRedoAvailable());
     m_actCut->setEnabled(sel);
     m_actCopy->setEnabled(sel);
+
+    // Sync checkable action state with actual editor/window state
+    m_actWrap->setChecked(m_wordWrap);
+    m_actLineNumbers->setChecked(m_lineNumbers);
+    m_actHighlightLine->setChecked(m_highlightLine);
+    m_actInsertSpaces->setChecked(m_insertSpaces);
+    m_actAutoIndent->setChecked(m_autoIndent);
+    if (m_minimap)
+        m_actToggleMinimap->setChecked(m_minimap->isVisible());
+    if (m_projectSidebar)
+        m_actToggleProjectSidebar->setChecked(m_projectSidebar->isVisible());
+    if (m_bottomPanel)
+        m_actToggleBottomPanel->setChecked(m_bottomPanel->isVisible());
 }
 
 // ===========================================================================
@@ -2589,7 +2734,7 @@ void MainWindow::setupFindInFiles()
 void MainWindow::setupMinimap()
 {
     // m_minimap is created in createUi()
-    m_minimap->setVisible(false);
+    m_minimap->setVisible(m_minimapVisible);
     m_minimap->setMinimumWidth(120);
     m_minimap->setMaximumWidth(200);
 }
@@ -2891,6 +3036,14 @@ bool MainWindow::loadProject(const QString &path)
         restoreGeometry(geom);
     }
 
+    // Sinkronkan state checkable action dengan visibilitas panel setelah load project
+    if (m_actToggleProjectSidebar)
+        m_actToggleProjectSidebar->setChecked(m_projectSidebar ? m_projectSidebar->isVisible() : false);
+    if (m_actToggleBottomPanel)
+        m_actToggleBottomPanel->setChecked(m_bottomPanel ? m_bottomPanel->isVisible() : false);
+    if (m_actToggleMinimap)
+        m_actToggleMinimap->setChecked(m_minimap ? m_minimap->isVisible() : false);
+
     return true;
 }
 
@@ -3097,6 +3250,14 @@ void MainWindow::showThemeColorSchemeDialog()
     combo->setCurrentIndex(static_cast<int>(themeManager().mode()));
     layout->addWidget(combo);
 
+    auto *btnResetTheme = new QPushButton(TR("Reset ke Default"), &dlg);
+    connect(btnResetTheme, &QPushButton::clicked, this, [combo, this] {
+        combo->setCurrentIndex(static_cast<int>(ThemeManager::Mode::System));
+        themeManager().setMode(ThemeManager::Mode::System);
+        applyTheme();
+    });
+    layout->addWidget(btnResetTheme);
+
     auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -3110,4 +3271,82 @@ void MainWindow::showThemeColorSchemeDialog()
             applyTheme();
         }
     }
+}
+
+void MainWindow::showShortcutsDialog()
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(TR("Shortcuts"));
+    dlg.resize(700, 500);
+    auto *layout = new QVBoxLayout(&dlg);
+    layout->setContentsMargins(12, 12, 12, 12);
+
+    auto *table = new QTableWidget(&dlg);
+    table->setColumnCount(2);
+    table->setHorizontalHeaderLabels({TR("Action"), TR("Shortcut")});
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setAlternatingRowColors(true);
+
+    int row = 0;
+    for (QAction *a : std::as_const(m_actions)) {
+        if (a->text().isEmpty())
+            continue;
+        table->insertRow(row);
+        QString text = a->text();
+        int tab = text.indexOf(QLatin1Char('\t'));
+        if (tab >= 0)
+            text = text.left(tab);
+        auto *item0 = new QTableWidgetItem(text);
+        item0->setFlags(item0->flags() & ~Qt::ItemIsEditable);
+        table->setItem(row, 0, item0);
+
+        QKeySequence sc = a->shortcut();
+        QString scStr = sc.isEmpty() ? QStringLiteral("(none)") : sc.toString(QKeySequence::NativeText);
+        auto *item1 = new QTableWidgetItem(scStr);
+        item1->setFlags(item1->flags() & ~Qt::ItemIsEditable);
+        table->setItem(row, 1, item1);
+        row++;
+    }
+    layout->addWidget(table);
+
+    auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+    connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    layout->addWidget(btnBox);
+
+    dlg.exec();
+}
+
+void MainWindow::showDiagnosticsDialog()
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(TR("Diagnostics"));
+    dlg.resize(500, 400);
+    auto *layout = new QVBoxLayout(&dlg);
+    layout->setContentsMargins(12, 12, 12, 12);
+
+    auto *text = new QPlainTextEdit(&dlg);
+    text->setReadOnly(true);
+    QString info;
+    info += QStringLiteral("bNote %1\n").arg(QStringLiteral(BNOTE_VERSION));
+    info += QStringLiteral("Qt %1 (%2)\n").arg(qVersion()).arg(QT_VERSION_STR);
+    info += QStringLiteral("Build: %1 %2\n").arg(__DATE__).arg(__TIME__);
+    info += QStringLiteral("Compiler: %1\n").arg(__GNUC__ ? QStringLiteral("GCC %1.%2.%3").arg(__GNUC__).arg(__GNUC_MINOR__).arg(__GNUC_PATCHLEVEL__) : QStringLiteral("unknown"));
+    info += QStringLiteral("Architecture: %1\n").arg(QSysInfo::currentCpuArchitecture());
+    info += QStringLiteral("OS: %1 %2\n").arg(QSysInfo::prettyProductName()).arg(QSysInfo::kernelVersion());
+    info += QStringLiteral("Theme mode: %1\n").arg(static_cast<int>(themeManager().mode()));
+    info += QStringLiteral("Theme dark: %1\n").arg(m_theme.isDark ? TR("ya") : TR("tidak"));
+    info += QStringLiteral("Language: %1\n").arg(Tr::nativeName(m_lang));
+    text->setPlainText(info);
+    layout->addWidget(text);
+
+    auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+    connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    layout->addWidget(btnBox);
+
+    dlg.exec();
 }

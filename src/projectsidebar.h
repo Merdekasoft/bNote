@@ -23,6 +23,7 @@ public:
 signals:
     void fileOpened(const QString &path);
     void folderOpened(const QString &path);
+    void closeRequested();
 
 protected:
     void contextMenuEvent(QContextMenuEvent *e) override;
@@ -34,6 +35,7 @@ private:
     QTreeView *m_tree = nullptr;
     QFileSystemModel *m_model = nullptr;
     QLineEdit *m_filter = nullptr;
+    QToolButton *m_closeBtn = nullptr;
     QString m_rootPath;
     QStringList m_nameFilters;
     QMenu *m_contextMenu = nullptr;

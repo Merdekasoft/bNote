@@ -74,6 +74,7 @@ public:
 
 signals:
     void openFileAt(const QString &path, int line, int column);
+    void closeRequested();
 
 private:
     void setupUi();
@@ -92,6 +93,7 @@ private:
     QToolButton *m_regex = nullptr;
     QToolButton *m_searchBtn = nullptr;
     QToolButton *m_cancelBtn = nullptr;
+    QToolButton *m_closeBtn = nullptr;
     QTreeWidget *m_results = nullptr;
     QLabel *m_status = nullptr;
     QProgressBar *m_progress = nullptr;

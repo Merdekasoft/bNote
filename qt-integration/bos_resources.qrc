@@ -1,9 +1,0 @@
-<RCC>
-    <qresource prefix="/bos/BOSWin">
-        <file alias="close.svg">resources/BOSWin/close.svg</file>
-        <file alias="minimize.svg">resources/BOSWin/minimize.svg</file>
-        <file alias="maximize.svg">resources/BOSWin/maximize.svg</file>
-        <file alias="restore.svg">resources/BOSWin/restore.svg</file>
-        <file alias="BOSWinrc">resources/BOSWin/BOSWinrc</file>
-    </qresource>
-</RCC>

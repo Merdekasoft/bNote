@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QListView>
 #include <QMenu>
 #include <QPainter>
@@ -15,6 +16,7 @@
 #include <QStyledItemDelegate>
 #include <QStyle>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 class CommandDelegate : public QStyledItemDelegate
@@ -66,6 +68,22 @@ void CommandPalette::setupUi()
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
+
+    // Header with close button
+    auto *header = new QHBoxLayout;
+    header->setContentsMargins(8, 8, 8, 8);
+    header->setSpacing(8);
+    auto *headerLabel = new QLabel(TR("Command Palette"), this);
+    headerLabel->setStyleSheet(QLatin1String("font-weight: bold;"));
+    header->addWidget(headerLabel);
+    header->addStretch();
+    auto *btnClose = new QToolButton(this);
+    btnClose->setText(QLatin1String("×"));
+    btnClose->setToolTip(TR("Close"));
+    btnClose->setFocusPolicy(Qt::NoFocus);
+    connect(btnClose, &QToolButton::clicked, this, &QDialog::reject);
+    header->addWidget(btnClose);
+    root->addLayout(header);
 
     // Container with rounded corners
     auto *container = new QWidget(this);

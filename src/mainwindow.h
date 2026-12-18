@@ -147,6 +147,8 @@ private:
     // preferences dialogs
     void showKeyBindingsDialog();
     void showThemeColorSchemeDialog();
+    void showShortcutsDialog();
+    void showDiagnosticsDialog();
 
     // shortcut persistence
     void loadShortcuts();
@@ -175,6 +177,7 @@ private:
     bool m_bottomPanelVisible = false;
     int m_bottomPanelTab = 0;
     bool m_buildBarVisible = false;
+    bool m_minimapVisible = false;
 
     // --- widgets ---
     TitleBar *m_titleBar = nullptr;

@@ -60,12 +60,15 @@ void BuildPanel::setupUi()
 
     m_buildBtn = new QToolButton(toolbar);
     m_buildBtn->setIcon(Icons::make(QStringLiteral("plus"), palette().color(QPalette::Text)));
+    m_buildBtn->setText(TR("Build"));
+    m_buildBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_buildBtn->setToolTip(TR("Build (Ctrl+B)"));
-    m_buildBtn->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     tbLayout->addWidget(m_buildBtn);
 
     m_stopBtn = new QToolButton(toolbar);
     m_stopBtn->setIcon(Icons::make(QStringLiteral("close"), palette().color(QPalette::Text)));
+    m_stopBtn->setText(TR("Stop"));
+    m_stopBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_stopBtn->setToolTip(TR("Stop Build"));
     m_stopBtn->setEnabled(false);
     tbLayout->addWidget(m_stopBtn);
@@ -74,6 +77,8 @@ void BuildPanel::setupUi()
 
     m_configBtn = new QToolButton(toolbar);
     m_configBtn->setIcon(Icons::make(QStringLiteral("configure"), palette().color(QPalette::Text)));
+    m_configBtn->setText(TR("Config"));
+    m_configBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_configBtn->setToolTip(TR("Build Configurations"));
     m_configBtn->setPopupMode(QToolButton::InstantPopup);
     tbLayout->addWidget(m_configBtn);

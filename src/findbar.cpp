@@ -43,11 +43,17 @@ FindBar::FindBar(QWidget *parent)
         return b;
     };
     m_prev = arrow();
+    m_prev->setText(TR("Prev"));
+    m_prev->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_next = arrow();
+    m_next->setText(TR("Next"));
+    m_next->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_case = makeOption(QStringLiteral("Aa"));
     m_word = makeOption(QStringLiteral("ab"));
     m_regex = makeOption(QStringLiteral(".*"));
     m_close = arrow();
+    m_close->setText(TR("Close"));
+    m_close->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
     row1->addWidget(m_find, 1);
     row1->addWidget(m_info);

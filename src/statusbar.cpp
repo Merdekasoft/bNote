@@ -31,10 +31,15 @@ StatusBar::StatusBar(QWidget *parent)
     m_encMenu = new QMenu(this);
 
     m_syntax = makeButton(m_syntaxMenu);
+    m_syntax->setText(TR("Text"));
     m_tabs = makeButton(m_tabMenu);
+    m_tabs->setText(TR("4"));
     m_eol = makeButton(m_eolMenu);
+    m_eol->setText(TR("LF"));
     m_enc = makeButton(m_encMenu);
+    m_enc->setText(TR("UTF-8"));
     m_zoom = makeButton(nullptr);
+    m_zoom->setText(QStringLiteral("100%"));
     connect(m_zoom, &QToolButton::clicked, this, &StatusBar::zoomResetRequested);
 
     for (QToolButton *b : {m_syntax, m_tabs, m_eol, m_enc, m_zoom})

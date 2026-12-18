@@ -20,6 +20,8 @@ BuildBar::BuildBar(QWidget *parent)
 
     m_buildBtn = new QToolButton(this);
     m_buildBtn->setIcon(Icons::make(QStringLiteral("plus"), palette().color(QPalette::Text)));
+    m_buildBtn->setText(TR("Build"));
+    m_buildBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_buildBtn->setToolTip(TR("Build (Ctrl+B)"));
     m_buildBtn->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     m_buildBtn->setAutoRaise(true);
@@ -28,12 +30,22 @@ BuildBar::BuildBar(QWidget *parent)
 
     m_configBtn = new QToolButton(this);
     m_configBtn->setIcon(Icons::make(QStringLiteral("configure"), palette().color(QPalette::Text)));
+    m_configBtn->setText(TR("Config"));
+    m_configBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_configBtn->setToolTip(TR("Build Configuration"));
     m_configBtn->setAutoRaise(true);
     connect(m_configBtn, &QToolButton::clicked, this, &BuildBar::buildConfigRequested);
     layout->addWidget(m_configBtn);
 
     layout->addStretch();
+
+    auto *btnClose = new QToolButton(this);
+    btnClose->setText(QLatin1String("×"));
+    btnClose->setToolTip(TR("Close Build Bar"));
+    btnClose->setFocusPolicy(Qt::NoFocus);
+    btnClose->setAutoRaise(true);
+    connect(btnClose, &QToolButton::clicked, this, &BuildBar::closeRequested);
+    layout->addWidget(btnClose);
 
     applyTheme(themeManager().theme());
 }

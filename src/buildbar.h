@@ -15,6 +15,7 @@ public:
 signals:
     void buildRequested();
     void buildConfigRequested();
+    void closeRequested();
 
 private:
     QToolButton *m_buildBtn = nullptr;

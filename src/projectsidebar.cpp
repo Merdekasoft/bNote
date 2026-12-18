@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QToolBar>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -61,6 +62,18 @@ void ProjectSidebar::setupUi()
     m_filter->setClearButtonEnabled(true);
     m_filter->setMaximumWidth(200);
     toolbar->addWidget(m_filter);
+
+    auto *spacer = new QWidget(toolbar);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(spacer);
+
+    m_closeBtn = new QToolButton(toolbar);
+    m_closeBtn->setText(QLatin1String("×"));
+    m_closeBtn->setToolTip(TR("Close Project Sidebar"));
+    m_closeBtn->setFocusPolicy(Qt::NoFocus);
+    m_closeBtn->setAutoRaise(true);
+    connect(m_closeBtn, &QToolButton::clicked, this, &ProjectSidebar::closeRequested);
+    toolbar->addWidget(m_closeBtn);
 
     layout->addWidget(toolbar);
 

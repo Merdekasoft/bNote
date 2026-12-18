@@ -13,6 +13,8 @@
 
 // ---------------------------------------------------------------------------
 
+constexpr int kTitleMinWidth = 120;
+
 TitleLabel::TitleLabel(QWidget *parent)
     : QWidget(parent)
 {
@@ -23,6 +25,7 @@ TitleLabel::TitleLabel(QWidget *parent)
     QFont f = font();
     f.setPixelSize(12);
     setFont(f);
+    setMinimumWidth(kTitleMinWidth);
 }
 
 void TitleLabel::setTexts(const QString &main, const QString &sub)
@@ -51,7 +54,7 @@ void TitleLabel::paintEvent(QPaintEvent *)
     const QFontMetrics sfm(font());
 
     const int gap = 12;
-    const int avail = width();
+    const int avail = qMax(width(), kTitleMinWidth);
     const QString main = mfm.elidedText(m_main, Qt::ElideMiddle, avail);
     const int mainW = mfm.horizontalAdvance(main);
 

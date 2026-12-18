@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=bNote
+GenericName=Text Editor
+GenericName[id]=Editor Teks
+Comment=Simple, fast text editor for B-OS
+Comment[id]=Editor teks sederhana dan cepat untuk B-OS
+Exec=bnote %F
+Icon=bnote
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-log;text/x-csrc;text/x-c++src;text/x-c++hdr;text/x-chdr;text/x-hdr;text/x-python;text/x-shellscript;application/x-shellscript;application/json;application/xml;text/css;text/html;text/javascript;text/x-yaml;text/x-toml;text/x-ini;text/x-config;text/x-diff;text/x-patch;text/x-makefile;text/x-cmake;text/x-rst;text/x-tex;text/x-sql;text/x-sh;text/x-bash;text/x-perl;text/x-ruby;text/x-php;text/x-java;text/x-go;text/x-rust;text/x-lua;text/x-haskell;text/x-dart;text/x-kotlin;text/x-swift;text/x-typescript;text/x-scala;text/x-clojure;text/x-erlang;text/x-elixir;text/x-fish;text/x-vim;text/x-awk;text/x-sed;text/x-asm;text/x-objcsrc;text/x-objc++src;text/x-csharp;text/x-vb;text/x-fortran;text/x-ada;text/x-cobol;text/x-pascal;text/x-prolog;text/x-lisp;text/x-scheme;text/x-ml;text/x-ocaml;text/x-fsharp;text/x-verilog;text/x-vhdl;text/x-systemd-unit;text/x-meson;text/x-ninja;text/x-gradle;text/x-maven;text/x-sbt;text/x-cabal;text/x-nix;text/x-dockerfile;text/x-singularity;text/x-ansible;text/x-terraform;text/x-protobuf;text/x-thrift;text/x-avro;text/x-graphql;text/x-openapi;text/x-raml;text/x-wsdl;text/x-xml;text/x-xsl;text/x-xslt;text/x-svg;text/x-rss;text/x-atom;text/x-opml;text/x-vcard;text/x-vcalendar;text/x-ical;text/x-csv;text/x-tsv;text/x-fixed;text/x-base64;text/x-uuencode;text/x-quoted-printable;text/x-shellscript;text/x-python;text/x-ruby;text/x-perl;text/x-php;text/x-lua;text/x-tcl;text/x-expect;text/x-awk;text/x-sed;text/x-makefile;text/x-cmake;text/x-ninja;text/x-meson;text/x-gradle;text/x-maven;text/x-sbt;text/x-cabal;text/x-nix;text/x-dockerfile;text/x-singularity;text/x-ansible;text/x-terraform;text/x-protobuf;text/x-thrift;text/x-avro;text/x-graphql;text/x-openapi;text/x-raml;text/x-wsdl;text/x-xml;text/x-xsl;text/x-xslt;text/x-svg;text/x-rss;text/x-atom;text/x-opml;text/x-vcard;text/x-vcalendar;text/x-ical;text/x-csv;text/x-tsv;text/x-fixed;text/x-base64;text/x-uuencode;text/x-quoted-printable;
+StartupNotify=true
+StartupWMClass=bnote
+Keywords=notepad;text;editor;note;catatan;
