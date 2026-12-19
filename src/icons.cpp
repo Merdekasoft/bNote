@@ -28,6 +28,8 @@ const QHash<QString, QString> &breezeNames()
         {"plus", "list-add"},
         {"chevron-up", "go-up"},
         {"chevron-down", "go-down"},
+        {"arrow-left", "go-previous"},
+        {"arrow-right", "go-next"},
     };
     return n;
 }
@@ -49,6 +51,8 @@ const QHash<QString, QString> &paths()
         {"plus", "M12 5v14M5 12h14"},
         {"chevron-up", "m6 15 6-6 6 6"},
         {"chevron-down", "m6 9 6 6 6-6"},
+        {"arrow-left", "M9 6 4 12l5 6M20 6l-5 6 5 6"},
+        {"arrow-right", "M15 6l5 6-5 6M4 6l5 6-5 6"},
         {"configure", "M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"},
     };
     return p;

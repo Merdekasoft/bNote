@@ -300,7 +300,7 @@ Theme Theme::dark()
     t.statusItemHover    = surface3;
 
     // --- Tab bar ---
-    t.tabBackground      = surface2;
+    t.tabBackground      = surface0.darker(115);
     t.tabForeground      = grey500;
     t.tabActiveBackground = surface0;
     t.tabActiveForeground = grey100;

@@ -10,16 +10,41 @@
 #include <QScrollBar>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTextLayout>
 #include <QWheelEvent>
+#include <algorithm>
 
 namespace {
 
-constexpr qreal kCharW = 1.4;          // width of one character column
-constexpr qreal kLineH = 3.0;          // distance between two lines
-constexpr qreal kGlyphH = 2.0;         // height of the bar drawn for a word
-constexpr qreal kPadX = 6.0;           // left padding
-constexpr qreal kMinIndicatorH = 14.0; // the shaded viewport never gets thinner than this
-constexpr int kGlyphAlpha = 170;
+// Sublime-like scale: 1px per column, 2px per line, drawn without anti-aliasing so the
+// tiny blocks stay crisp.
+constexpr qreal kCharW = 1.0;          // width of one character column
+constexpr qreal kLineH = 2.0;          // distance between two lines
+constexpr qreal kGlyphH = 1.5;         // height of the bar drawn for a word
+constexpr qreal kPadX = 4.0;           // left padding
+constexpr qreal kMinIndicatorH = 10.0; // the shaded viewport never gets thinner than this
+
+QColor softenMinimapColor(const QColor &src, const QColor &fallback, bool isDark)
+{
+    QColor base = src.isValid() ? src : fallback;
+    int h = base.hslHue();
+    int s = base.hslSaturation();
+    int l = base.lightness();
+
+    if (h < 0) {
+        base = fallback;
+        h = base.hslHue();
+        s = 0;
+    }
+
+    // Redam saturasi agar tidak "ngejreng" di skala 1px
+    s = qBound(0, qRound(s * 0.45), 110);
+    l = isDark ? qBound(95, l, 175) : qBound(70, l, 150);
+
+    QColor out = QColor::fromHsl(qMax(0, h), s, l);
+    out.setAlpha(isDark ? 145 : 130);
+    return out;
+}
 
 struct Geo
 {
@@ -27,6 +52,7 @@ struct Geo
     qreal vis = 1;     // number of editor lines that fit in the viewport
     int first = 0;     // first visible block
     qreal offset = 0;  // how far the minimap itself is scrolled, in minimap pixels
+    qreal lineH = 2;   // minimap pixels per editor line
 };
 
 // For long documents the minimap scrolls too, so the shaded viewport always stays inside it.
@@ -38,10 +64,13 @@ Geo computeGeo(QPlainTextEdit *e, int height)
     g.vis = qMax<qreal>(1.0, e->viewport()->height() / qreal(lineSpacing));
     g.first = e->cursorForPosition(QPoint(0, 0)).blockNumber();
 
-    const qreal docH = g.blocks * kLineH;
+    const qreal fit = qreal(height) / qMax(1, g.blocks);
+    g.lineH = qBound<qreal>(kLineH, qMin<qreal>(fit, 10.0), 10.0);
+    const qreal docH = g.blocks * g.lineH;
     if (docH > height) {
-        const qreal span = g.blocks - g.vis;
-        const qreal frac = span > 0 ? qBound<qreal>(0.0, g.first / span, 1.0) : 0.0;
+        const qreal visLines = qMax<qreal>(1.0, height / g.lineH);
+        const qreal span = qMax<qreal>(1.0, g.blocks - visLines);
+        const qreal frac = qBound<qreal>(0.0, g.first / span, 1.0);
         g.offset = (docH - height) * frac;
     }
     return g;
@@ -55,6 +84,9 @@ Minimap::Minimap(Editor *editor, QWidget *parent)
 {
     setObjectName(QStringLiteral("Minimap"));
     setAttribute(Qt::WA_OpaquePaintEvent, true);
+    // The viewport box only shows while the mouse is over the minimap; WA_Hover makes Qt
+    // repaint on enter and leave.
+    setAttribute(Qt::WA_Hover, true);
     setCursor(Qt::ArrowCursor);
 
     m_updateTimer.setSingleShot(true);
@@ -66,7 +98,7 @@ Minimap::Minimap(Editor *editor, QWidget *parent)
 
 QSize Minimap::sizeHint() const
 {
-    return QSize(120, 100);
+    return QSize(100, 100);
 }
 
 void Minimap::setEditor(Editor *editor)
@@ -101,12 +133,11 @@ void Minimap::scheduleUpdate()
 void Minimap::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), m_theme.minimapBackground);
+    // Same background as the editor, so the minimap blends in like in Sublime Text.
+    p.fillRect(rect(), m_theme.editorBackground);
 
     if (!m_edit)
         return;
-
-    p.setRenderHint(QPainter::Antialiasing, true);
 
     QPlainTextEdit *edit = m_edit;
     const QTextDocument *doc = edit->document();
@@ -116,20 +147,30 @@ void Minimap::paintEvent(QPaintEvent *)
     const int spaceW = qMax(1, edit->fontMetrics().horizontalAdvance(QLatin1Char(' ')));
     const int tabCols = qBound(1, qRound(edit->tabStopDistance() / spaceW), 16);
 
-    const int firstLine = qMax(0, int(g.offset / kLineH));
-    const int lastLine = qMin(g.blocks - 1, int((g.offset + height()) / kLineH) + 1);
+    const int firstLine = qMax(0, int(g.offset / g.lineH));
+    const int lastLine = qMin(g.blocks - 1, int((g.offset + height()) / g.lineH) + 1);
     const qreal maxX = width();
 
-    QColor defaultColor = m_theme.minimapForeground;
-    defaultColor.setAlpha(kGlyphAlpha);
+    QColor defaultColor = softenMinimapColor(m_theme.minimapForeground, m_theme.editorForeground,
+                                            m_theme.isDark);
 
     QTextBlock block = doc->findBlockByNumber(firstLine);
     for (int line = firstLine; line <= lastLine && block.isValid(); ++line, block = block.next()) {
-        const qreal y = line * kLineH - g.offset + (kLineH - kGlyphH) / 2.0;
+        const qreal y = qRound(line * g.lineH - g.offset + (g.lineH - kGlyphH) / 2.0);
         const QString text = block.text();
         if (text.isEmpty())
             continue;
-        const QList<QTextLayout::FormatRange> fmts = block.textFormats();
+
+        QList<QTextLayout::FormatRange> fmts;
+        if (const QTextLayout *layout = block.layout())
+            fmts = layout->formats();
+        if (fmts.isEmpty())
+            fmts = block.textFormats();
+
+        std::sort(fmts.begin(), fmts.end(),
+                  [](const QTextLayout::FormatRange &a, const QTextLayout::FormatRange &b) {
+                      return a.start < b.start;
+                  });
 
         int fi = 0;
         int col = 0;
@@ -163,9 +204,8 @@ void Minimap::paintEvent(QPaintEvent *)
             if (fi < fmts.size() && fmts.at(fi).start <= i) {
                 const QBrush brush = fmts.at(fi).format.foreground();
                 if (brush.style() != Qt::NoBrush) {
-                    c = brush.color();
-                    c.setAlpha(kGlyphAlpha);
-                }
+                        c = softenMinimapColor(brush.color(), defaultColor, m_theme.isDark);
+                    }
             }
 
             if (runCols > 0 && c == runColor && col == runStart + runCols) {
@@ -181,19 +221,17 @@ void Minimap::paintEvent(QPaintEvent *)
         flush();
     }
 
-    // Shaded area = what the editor currently shows.
-    const qreal top = g.first * kLineH - g.offset;
-    const qreal h = qMax(kMinIndicatorH, g.vis * kLineH);
-    const QRectF view = QRectF(0, top, width(), h).intersected(QRectF(rect()));
-    if (!view.isEmpty()) {
-        QColor fill = m_theme.primary;
-        fill.setAlpha(m_theme.isDark ? 40 : 34);
-        p.fillRect(view, fill);
-
-        QColor edge = m_theme.primary;
-        edge.setAlpha(m_theme.isDark ? 120 : 100);
-        p.fillRect(QRectF(view.left(), view.top(), view.width(), 1), edge);
-        p.fillRect(QRectF(view.left(), view.bottom() - 1, view.width(), 1), edge);
+    // Shaded box = what the editor currently shows. Like Sublime it is a soft, borderless
+    // highlight that only appears while hovering or dragging.
+    if (underMouse() || m_dragging) {
+        const qreal top = qRound(g.first * g.lineH - g.offset);
+        const qreal h = qRound(qMax(kMinIndicatorH, g.vis * g.lineH));
+        const QRectF view = QRectF(0, top, width(), h).intersected(QRectF(rect()));
+        if (!view.isEmpty()) {
+            QColor fill = m_theme.editorForeground;
+            fill.setAlpha(m_theme.isDark ? 28 : 22);
+            p.fillRect(view, fill);
+        }
     }
 }
 

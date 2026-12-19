@@ -5,7 +5,6 @@
 #include "statusbar.h"
 #include "theme.h"
 #include "thememanager.h"
-#include "titlebar.h"
 #include "translator.h"
 
 #include "bookmarks.h"
@@ -33,7 +32,7 @@ class QActionGroup;
 class QMenu;
 class QMenuBar;
 class QTabWidget;
-class QSplitter;
+class SublimeTabWidget;
 
 class MainWindow : public QWidget
 {
@@ -50,6 +49,7 @@ public:
     Editor *current() const;
     Editor *currentEditor() const { return current(); }
     void newTab();
+    void saveCurrent();
     const Theme &theme() const { return m_theme; }
 
 signals:
@@ -58,7 +58,6 @@ signals:
 protected:
     void closeEvent(QCloseEvent *e) override;
     void changeEvent(QEvent *e) override;
-    void paintEvent(QPaintEvent *e) override;
     bool eventFilter(QObject *obj, QEvent *e) override;
     void dragEnterEvent(QDragEnterEvent *e) override;
     void dropEvent(QDropEvent *e) override;
@@ -129,9 +128,6 @@ private:
     void showAbout();
     void changeZoom(int delta);
     int zoomPercent() const;
-    void toggleMaximize();
-    Qt::Edges edgesAt(const QPoint &local) const;
-    void updateResizeCursor(Qt::Edges edges);
     QString prettyDir(const QString &path) const;
     QString startDir() const;
     int messageBox(QMessageBox::Icon icon, const QString &text, const QString &info,
@@ -180,9 +176,7 @@ private:
     bool m_minimapVisible = false;
 
     // --- widgets ---
-    TitleBar *m_titleBar = nullptr;
-    QTabWidget *m_tabWidget = nullptr;        // Global tab bar (Sublime style)
-    QSplitter *m_hSplitter = nullptr;         // horizontal: sidebar | tab widget (editors) | minimap
+    SublimeTabWidget *m_tabWidget = nullptr;  // Global tab bar + editors (Sublime style)
     ProjectSidebar *m_projectSidebar = nullptr;
     Minimap *m_minimap = nullptr;
     QTabWidget *m_bottomPanel = nullptr;      // Output, Errors, Find Results
@@ -297,7 +291,4 @@ private:
     void restoreSession();
     void saveSession();
 
-    // --- resize / cursor handling for the frameless window ---
-    bool m_resizeCursorActive = false;
-    Qt::CursorShape m_resizeCursorShape = Qt::ArrowCursor;
 };

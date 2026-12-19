@@ -1,51 +1,106 @@
 #include "gotoanything.h"
 
 #include "translator.h"
-#include "highlighter.h"
 #include "thememanager.h"
 
-#include <QApplication>
-#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
-#include <QHBoxLayout>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QPainter>
+#include <QSet>
 #include <QStandardItemModel>
 #include <QStyledItemDelegate>
-#include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
+
+namespace {
+constexpr int kDialogWidth = 640;
+constexpr int kRowHeight = 28;
+constexpr int kMaxVisibleRows = 10;
+constexpr int kMaxRows = 300;
+constexpr int kTopOffset = 56;
+
+constexpr int kTagRole = Qt::UserRole + 1;
+constexpr int kPathRole = Qt::UserRole + 2;
+constexpr int kLineRole = Qt::UserRole + 3;
+constexpr int kColumnRole = Qt::UserRole + 4;
+constexpr int kFolderRole = Qt::UserRole + 5;
+
+QString paintTokens(QString css, std::initializer_list<std::pair<const char *, QColor>> tokens)
+{
+    for (const auto &token : tokens)
+        css.replace(QLatin1String(token.first), token.second.name(QColor::HexArgb));
+    return css;
+}
+}
+
+// Baris hasil: nama file di kiri, folder redup di sampingnya, label "Open" di kanan.
 class GotoDelegate : public QStyledItemDelegate
 {
 public:
     explicit GotoDelegate(QObject *parent = nullptr) : QStyledItemDelegate(parent) {}
 
+    void setTheme(const Theme &theme) { m_theme = theme; }
+
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override
+    {
+        return QSize(0, kRowHeight);
+    }
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        QStyledItemDelegate::paint(painter, option, index);
+        painter->save();
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
 
-        QString type = index.data(Qt::UserRole + 1).toString();
-        if (!type.isEmpty()) {
-            QStyleOptionViewItem opt = option;
-            initStyleOption(&opt, index);
+        const QRect row = option.rect;
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool hovered = option.state & QStyle::State_MouseOver;
+        if (selected)
+            painter->fillRect(row, m_theme.primaryContainer);
+        else if (hovered)
+            painter->fillRect(row, m_theme.hover);
 
-            QRect rect = opt.rect;
-            QFontMetrics fm(opt.font);
-            int textWidth = fm.horizontalAdvance(type);
-            int x = rect.left() + 8;
+        const QString name = index.data(Qt::DisplayRole).toString();
+        const QString folder = index.data(kFolderRole).toString();
+        const QString tag = index.data(kTagRole).toString();
 
-            painter->save();
-            painter->setPen(opt.palette.color(QPalette::Disabled, QPalette::Text));
-            painter->drawText(x, rect.top(), textWidth, rect.height(), Qt::AlignVCenter | Qt::AlignLeft, type);
-            painter->restore();
+        const QFontMetrics fm(option.font);
+        painter->setFont(option.font);
+
+        QRect content = row.adjusted(14, 0, -14, 0);
+
+        if (!tag.isEmpty()) {
+            painter->setPen(m_theme.onSurfaceVariant);
+            painter->drawText(content, Qt::AlignVCenter | Qt::AlignRight, tag);
+            content.setRight(content.right() - fm.horizontalAdvance(tag) - 12);
         }
+
+        const QString shownName = fm.elidedText(name, Qt::ElideMiddle, qMax(0, content.width()));
+        painter->setPen(selected ? m_theme.onPrimaryContainer : m_theme.onSurface);
+        painter->drawText(content, Qt::AlignVCenter | Qt::AlignLeft, shownName);
+
+        if (!folder.isEmpty()) {
+            const int nameWidth = fm.horizontalAdvance(shownName);
+            const int available = content.width() - nameWidth - 10;
+            if (available > 40) {
+                painter->setPen(m_theme.onSurfaceVariant);
+                const QRect folderRect(content.left() + nameWidth + 10, content.top(), available, content.height());
+                painter->drawText(folderRect, Qt::AlignVCenter | Qt::AlignLeft,
+                                  fm.elidedText(folder, Qt::ElideLeft, available));
+            }
+        }
+
+        painter->restore();
     }
+
+private:
+    Theme m_theme = themeManager().theme();
 };
 
 GotoAnything::GotoAnything(QWidget *parent)
@@ -58,6 +113,7 @@ GotoAnything::GotoAnything(QWidget *parent)
 
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
         scanProject();
+        populateList(m_input->text());
     });
 
     applyTheme(themeManager().theme());
@@ -67,224 +123,210 @@ GotoAnything::~GotoAnything() = default;
 
 void GotoAnything::setupUi()
 {
+    // Seperti Sublime: satu kotak melayang di atas tengah jendela, kolom ketik di atas,
+    // daftar hasil di bawahnya, tanpa judul dan tanpa panel pratinjau.
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
-
-    // Header with close button
-    auto *header = new QHBoxLayout;
-    header->setContentsMargins(8, 8, 8, 8);
-    header->setSpacing(8);
-    auto *headerLabel = new QLabel(TR("Goto Anything"), this);
-    headerLabel->setStyleSheet(QLatin1String("font-weight: bold;"));
-    header->addWidget(headerLabel);
-    header->addStretch();
-    auto *btnClose = new QToolButton(this);
-    btnClose->setText(QLatin1String("×"));
-    btnClose->setToolTip(TR("Close"));
-    btnClose->setFocusPolicy(Qt::NoFocus);
-    connect(btnClose, &QToolButton::clicked, this, &QDialog::reject);
-    header->addWidget(btnClose);
-    root->addLayout(header);
 
     auto *container = new QWidget(this);
     container->setObjectName(QStringLiteral("GotoContainer"));
     container->setAttribute(Qt::WA_StyledBackground, true);
     auto *layout = new QVBoxLayout(container);
-    layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(6);
+    layout->setContentsMargins(0, 0, 0, 6);
+    layout->setSpacing(0);
 
     m_input = new QLineEdit(container);
     m_input->setPlaceholderText(TR("Go to file, @symbol, #search, :line"));
-    m_input->setClearButtonEnabled(true);
     layout->addWidget(m_input);
 
-    auto *splitter = new QWidget(container);
-    auto *splitterLayout = new QHBoxLayout(splitter);
-    splitterLayout->setContentsMargins(0, 0, 0, 0);
-    splitterLayout->setSpacing(8);
-
     m_model = new QStandardItemModel(this);
-    m_list = new QListView(splitter);
+    m_list = new QListView(container);
     m_list->setModel(m_model);
     m_list->setItemDelegate(new GotoDelegate(m_list));
+    m_list->setFrameShape(QFrame::NoFrame);
     m_list->setUniformItemSizes(true);
+    m_list->setMouseTracking(true);
+    m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
     m_list->setFocusPolicy(Qt::NoFocus);
-    splitterLayout->addWidget(m_list, 3);
-
-    m_preview = new QLabel(splitter);
-    m_preview->setObjectName(QStringLiteral("GotoPreview"));
-    m_preview->setWordWrap(true);
-    m_preview->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    m_preview->setMinimumWidth(300);
-    m_preview->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    m_preview->setFrameStyle(QFrame::StyledPanel);
-    splitterLayout->addWidget(m_preview, 2);
-
-    layout->addWidget(splitter, 1);
+    layout->addWidget(m_list);
     root->addWidget(container);
 
     connect(m_input, &QLineEdit::textChanged, this, [this](const QString &text) {
         populateList(text);
-    });
-    connect(m_list->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex &idx) {
-        updatePreview(idx);
     });
     connect(m_list, &QListView::clicked, this, [this](const QModelIndex &index) {
         if (index.isValid())
             activateCurrent();
     });
 
-    resize(900, 500);
+    setFixedWidth(kDialogWidth);
+    updateListHeight();
 }
 
 void GotoAnything::setProjectRoot(const QString &root)
 {
     m_projectRoot = root;
-    if (!root.isEmpty()) {
+    if (!root.isEmpty())
         m_watcher.addPath(root);
-    }
     scanProject();
 }
 
 void GotoAnything::addOpenFiles(const QStringList &files)
 {
     m_openFiles = files;
+    rebuildItems();
     populateList(m_input->text());
 }
 
 void GotoAnything::scanProject()
 {
-    m_items.clear();
+    m_projectFiles.clear();
 
     if (!m_projectRoot.isEmpty()) {
-        QDir dir(m_projectRoot);
-        QStringList filters;
-        filters << QStringLiteral("*.cpp") << QStringLiteral("*.h") << QStringLiteral("*.hpp")
-                << QStringLiteral("*.py") << QStringLiteral("*.js") << QStringLiteral("*.ts")
-                << QStringLiteral("*.json") << QStringLiteral("*.md") << QStringLiteral("*.txt")
-                << QStringLiteral("*.html") << QStringLiteral("*.css") << QStringLiteral("*.xml")
-                << QStringLiteral("*.yaml") << QStringLiteral("*.yml") << QStringLiteral("*.toml")
-                << QStringLiteral("*.ini") << QStringLiteral("*.conf") << QStringLiteral("*.sh")
-                << QStringLiteral("*.sql") << QStringLiteral("*.java") << QStringLiteral("*.cs")
-                << QStringLiteral("*.go") << QStringLiteral("*.rs") << QStringLiteral("*.php");
+        const QStringList filters = {
+            QStringLiteral("*.cpp"), QStringLiteral("*.h"), QStringLiteral("*.hpp"),
+            QStringLiteral("*.py"), QStringLiteral("*.js"), QStringLiteral("*.ts"),
+            QStringLiteral("*.json"), QStringLiteral("*.md"), QStringLiteral("*.txt"),
+            QStringLiteral("*.html"), QStringLiteral("*.css"), QStringLiteral("*.xml"),
+            QStringLiteral("*.yaml"), QStringLiteral("*.yml"), QStringLiteral("*.toml"),
+            QStringLiteral("*.ini"), QStringLiteral("*.conf"), QStringLiteral("*.sh"),
+            QStringLiteral("*.sql"), QStringLiteral("*.java"), QStringLiteral("*.cs"),
+            QStringLiteral("*.go"), QStringLiteral("*.rs"), QStringLiteral("*.php")};
 
         QDirIterator it(m_projectRoot, filters, QDir::Files | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            QString path = it.next();
-            QString rel = QDir(m_projectRoot).relativeFilePath(path);
-            GotoItem item;
-            item.type = GotoItem::File;
-            item.path = path;
-            item.displayName = rel;
-            m_items.append(item);
-        }
+        while (it.hasNext())
+            m_projectFiles.append(it.next());
     }
 
-    // Add open files
+    rebuildItems();
+}
+
+void GotoAnything::rebuildItems()
+{
+    m_items.clear();
+
+    const QDir root(m_projectRoot);
+    auto folderOf = [&](const QString &path) -> QString {
+        const QString dir = QFileInfo(path).absolutePath();
+        if (m_projectRoot.isEmpty())
+            return dir;
+        const QString rel = root.relativeFilePath(dir);
+        if (rel == QLatin1String("."))
+            return QString();
+        return rel.startsWith(QLatin1String("..")) ? dir : rel;
+    };
+
+    // File yang sedang terbuka tampil lebih dulu dan tidak muncul dua kali.
+    const QSet<QString> open(m_openFiles.begin(), m_openFiles.end());
     for (const QString &path : m_openFiles) {
         GotoItem item;
         item.type = GotoItem::OpenFile;
         item.path = path;
-        item.displayName = QFileInfo(path).fileName() + QStringLiteral(" (open)");
+        item.displayName = QFileInfo(path).fileName();
+        item.preview = folderOf(path);
+        m_items.append(item);
+    }
+
+    for (const QString &path : m_projectFiles) {
+        if (open.contains(path))
+            continue;
+        GotoItem item;
+        item.type = GotoItem::File;
+        item.path = path;
+        item.displayName = QFileInfo(path).fileName();
+        item.preview = folderOf(path);
         m_items.append(item);
     }
 }
 
 void GotoAnything::showDialog()
 {
+    m_input->clear();
+    populateList(QString());
+
     if (QWidget *p = parentWidget()) {
-        QPoint center = p->geometry().center();
-        move(center.x() - width() / 2, center.y() - height() / 2);
+        const QWidget *w = p->window();
+        const QRect frame(w->mapToGlobal(QPoint(0, 0)), w->size());
+        move(frame.center().x() - width() / 2, frame.top() + kTopOffset);
     }
 
-    m_input->clear();
-    m_input->setFocus();
     show();
     raise();
     activateWindow();
+    m_input->setFocus();
 }
 
 void GotoAnything::populateList(const QString &filter)
 {
     m_model->clear();
-    m_model->setHorizontalHeaderLabels({QString()});
 
-    QString text = filter.trimmed();
+    auto addRow = [this](const GotoItem &item) {
+        auto *row = new QStandardItem(item.displayName);
+        row->setEditable(false);
+        row->setToolTip(item.path);
+        row->setData(item.type == GotoItem::OpenFile ? TR("Open") : QString(), kTagRole);
+        row->setData(item.path, kPathRole);
+        row->setData(item.line, kLineRole);
+        row->setData(item.column, kColumnRole);
+        row->setData(item.preview, kFolderRole);
+        m_model->appendRow(row);
+    };
+
+    const QString text = filter.trimmed();
+
     if (text.isEmpty()) {
-        // Show recent/open files first
-        for (const GotoItem &item : m_items) {
-            auto *stdItem = new QStandardItem(item.displayName);
-            stdItem->setData(item.type == GotoItem::OpenFile ? TR("Open") : TR("File"), Qt::UserRole + 1);
-            stdItem->setData(item.path, Qt::UserRole + 2);
-            stdItem->setData(item.line, Qt::UserRole + 3);
-            stdItem->setData(item.column, Qt::UserRole + 4);
-            m_model->appendRow(stdItem);
-        }
-        if (m_model->rowCount() > 0)
-            m_list->setCurrentIndex(m_model->index(0, 0));
-        return;
-    }
+        for (int i = 0; i < m_items.size() && m_model->rowCount() < kMaxRows; ++i)
+            addRow(m_items[i]);
+    } else if (text.startsWith(QLatin1Char('@')) || text.startsWith(QLatin1Char('#'))
+               || text.startsWith(QLatin1Char(':'))) {
+        // Symbol, pencarian, dan nomor baris ditangani oleh editor aktif.
+    } else {
+        const QString needle = text.toLower();
+        QList<std::pair<int, int>> scored;
 
-    // Parse prefix
-    GotoItem::Type filterType = GotoItem::File;
-    QString needle = text;
-
-    if (text.startsWith(QLatin1Char('@'))) {
-        filterType = GotoItem::Symbol;
-        needle = text.mid(1).trimmed();
-    } else if (text.startsWith(QLatin1Char('#'))) {
-        filterType = GotoItem::Search;
-        needle = text.mid(1).trimmed();
-    } else if (text.startsWith(QLatin1Char(':'))) {
-        filterType = GotoItem::Line;
-        needle = text.mid(1).trimmed();
-    }
-
-    QList<std::pair<int, int>> scored;
-
-    for (int i = 0; i < m_items.size(); ++i) {
-        const GotoItem &item = m_items[i];
-
-        if (filterType == GotoItem::Line) {
-            // Line numbers handled by current editor
-            continue;
-        }
-        if (filterType == GotoItem::Symbol) {
-            // Symbols extracted from current file
-            continue;
-        }
-        if (filterType == GotoItem::Search) {
-            // Search handled by Find in Files
-            continue;
-        }
-
-        int score = fuzzyScore(item.displayName.toLower(), needle.toLower());
-        if (score > 0 || needle.isEmpty()) {
+        for (int i = 0; i < m_items.size(); ++i) {
+            const GotoItem &item = m_items[i];
+            const QString name = item.displayName.toLower();
+            const QString full = item.preview.isEmpty() ? name
+                                                        : item.preview.toLower() + QLatin1Char('/') + name;
+            int score = fuzzyScore(full, needle);
+            if (score <= 0)
+                continue;
+            // Kecocokan pada nama file lebih berharga daripada pada folder.
+            const int nameScore = fuzzyScore(name, needle);
+            if (nameScore > 0)
+                score += 50 + nameScore;
             scored.append({score, i});
         }
+
+        std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) {
+            return a.first > b.first;
+        });
+
+        for (const auto &p : scored) {
+            if (m_model->rowCount() >= kMaxRows)
+                break;
+            addRow(m_items[p.second]);
+        }
     }
 
-    std::sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) {
-        return a.first > b.first;
-    });
-
-    for (const auto &p : scored) {
-        const GotoItem &item = m_items[p.second];
-        auto *stdItem = new QStandardItem(item.displayName);
-        stdItem->setData(item.type == GotoItem::OpenFile ? TR("Open") : TR("File"), Qt::UserRole + 1);
-        stdItem->setData(item.path, Qt::UserRole + 2);
-        stdItem->setData(item.line, Qt::UserRole + 3);
-        stdItem->setData(item.column, Qt::UserRole + 4);
-        m_model->appendRow(stdItem);
-    }
-
-    if (m_model->rowCount() > 0) {
+    if (m_model->rowCount() > 0)
         m_list->setCurrentIndex(m_model->index(0, 0));
-    }
+    updateListHeight();
+}
+
+void GotoAnything::updateListHeight()
+{
+    const int rows = m_model->rowCount();
+    m_list->setVisible(rows > 0);
+    m_list->setFixedHeight(qMin(rows, kMaxVisibleRows) * kRowHeight + 2 * m_list->frameWidth());
+    if (layout())
+        layout()->activate();
+    adjustSize();
 }
 
 int GotoAnything::fuzzyScore(const QString &haystack, const QString &needle) const
@@ -320,13 +362,13 @@ int GotoAnything::fuzzyScore(const QString &haystack, const QString &needle) con
 
 void GotoAnything::activateCurrent()
 {
-    QModelIndex idx = m_list->currentIndex();
+    const QModelIndex idx = m_list->currentIndex();
     if (!idx.isValid())
         return;
 
-    QString path = idx.data(Qt::UserRole + 2).toString();
-    int line = idx.data(Qt::UserRole + 3).toInt();
-    int column = idx.data(Qt::UserRole + 4).toInt();
+    const QString path = idx.data(kPathRole).toString();
+    const int line = idx.data(kLineRole).toInt();
+    const int column = idx.data(kColumnRole).toInt();
 
     if (!path.isEmpty()) {
         emit fileSelected(path, line, column);
@@ -334,55 +376,46 @@ void GotoAnything::activateCurrent()
     }
 }
 
-void GotoAnything::updatePreview(const QModelIndex &index)
-{
-    if (!index.isValid()) {
-        m_preview->clear();
-        return;
-    }
-
-    QString path = index.data(Qt::UserRole + 2).toString();
-    if (path.isEmpty() || !QFile::exists(path)) {
-        m_preview->clear();
-        return;
-    }
-
-    QFile file(path);
-    if (file.open(QIODevice::ReadOnly)) {
-        QString text = QString::fromUtf8(file.read(2000));
-        m_preview->setText(text);
-        file.close();
-    }
-}
-
 void GotoAnything::keyPressEvent(QKeyEvent *e)
 {
-    if (e->key() == Qt::Key_Escape) {
+    auto moveSelection = [this](int delta, bool wrap) {
+        const int rows = m_model->rowCount();
+        if (rows == 0)
+            return;
+        int row = m_list->currentIndex().row() + delta;
+        if (wrap)
+            row = (row % rows + rows) % rows;
+        else
+            row = qBound(0, row, rows - 1);
+        m_list->setCurrentIndex(m_model->index(row, 0));
+    };
+
+    switch (e->key()) {
+    case Qt::Key_Escape:
         reject();
         return;
-    }
-
-    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
         activateCurrent();
         return;
-    }
-
-    if (e->key() == Qt::Key_Down) {
-        QModelIndex idx = m_list->currentIndex();
-        if (idx.row() < m_model->rowCount() - 1) {
-            m_list->setCurrentIndex(m_model->index(idx.row() + 1, 0));
-        }
+    case Qt::Key_Down:
+        moveSelection(1, true);
         e->accept();
         return;
-    }
-
-    if (e->key() == Qt::Key_Up) {
-        QModelIndex idx = m_list->currentIndex();
-        if (idx.row() > 0) {
-            m_list->setCurrentIndex(m_model->index(idx.row() - 1, 0));
-        }
+    case Qt::Key_Up:
+        moveSelection(-1, true);
         e->accept();
         return;
+    case Qt::Key_PageDown:
+        moveSelection(kMaxVisibleRows, false);
+        e->accept();
+        return;
+    case Qt::Key_PageUp:
+        moveSelection(-kMaxVisibleRows, false);
+        e->accept();
+        return;
+    default:
+        break;
     }
 
     QDialog::keyPressEvent(e);
@@ -395,7 +428,21 @@ void GotoAnything::closeEvent(QCloseEvent *e)
 
 void GotoAnything::applyTheme(const Theme &theme)
 {
-    // The shared Theme style sheet covers the container, input, list and preview.
     setPalette(theme.toPalette());
-    setStyleSheet(theme.controlStyleSheet());
+
+    const QString popup = paintTokens(QStringLiteral(R"CSS(
+QWidget#GotoContainer QLineEdit { background-color: transparent; color: @text@; border: none; border-bottom: 1px solid @outline@; border-radius: 0px; padding: 10px 14px; font-size: 15px; }
+QWidget#GotoContainer QLineEdit:focus { border: none; border-bottom: 1px solid @outline@; }
+QWidget#GotoContainer QListView { background-color: transparent; border: none; border-radius: 0px; outline: 0; }
+)CSS"), {
+        {"@text@", theme.onSurface},
+        {"@outline@", theme.outline},
+    });
+
+    setStyleSheet(theme.controlStyleSheet() + popup);
+
+    if (auto *delegate = dynamic_cast<GotoDelegate *>(m_list->itemDelegate())) {
+        delegate->setTheme(theme);
+        m_list->viewport()->update();
+    }
 }

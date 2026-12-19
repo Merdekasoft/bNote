@@ -12,10 +12,10 @@ struct Theme {
 
     // --- Window / surface ---
     QColor background;         // main window background
-    QColor surface;            // cards, dialogs, titlebar
+    QColor surface;            // cards, dialogs
     QColor surfaceVariant;     // tab bar, find bar, status bar, sidebar header
 
-    // --- Window chrome (frameless window and custom titlebar) ---
+    // --- Window chrome ---
     QColor titleBarForeground; // window title text
     QColor windowBorder;       // 1 px frame around the window
 

@@ -13,10 +13,6 @@ endif()
 # Plain Qt6 only (no KDE Frameworks) so bNote runs on any desktop in B-OS.
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Svg PrintSupport Network)
 
-# Tombol jendela BOS (SVG dekorasi KWin), dipakai di titlebar sebagai pengganti tombol lama.
-set(BOS_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-add_subdirectory(qt-integration)
-
 add_library(bnote_core STATIC
   src/theme.cpp
   src/thememanager.cpp
@@ -25,11 +21,11 @@ add_library(bnote_core STATIC
   src/fileio.cpp
   src/highlighter.cpp
   src/editor.cpp
-  src/titlebar.cpp
   src/findbar.cpp
   src/statusbar.cpp
   src/singleinstance.cpp
   src/mainwindow.cpp
+  src/sublime_tabbar.cpp
   src/bracketmatcher.cpp
   src/sessionmanager.cpp
   src/commandpalette.cpp
@@ -48,7 +44,7 @@ add_library(bnote_core STATIC
 )
 target_include_directories(bnote_core PUBLIC src)
 target_compile_definitions(bnote_core PUBLIC BNOTE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(bnote_core PUBLIC Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Network bos-window-controls)
+target_link_libraries(bnote_core PUBLIC Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Network)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(bnote_core PRIVATE -Wall -Wextra)
 endif()

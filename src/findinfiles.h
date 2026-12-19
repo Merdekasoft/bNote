@@ -2,13 +2,13 @@
 
 #include "editor.h"
 
-#include <QWidget>
-#include <QTreeWidget>
+#include <QHash>
 #include <QLineEdit>
-#include <QThread>
 #include <QMutex>
-#include <QFuture>
-#include <QFutureWatcher>
+#include <QRegularExpression>
+#include <QThread>
+#include <QTreeWidget>
+#include <QWidget>
 
 class QToolButton;
 class QLabel;
@@ -52,11 +52,13 @@ signals:
 
 private:
     Config m_config;
+    QRegularExpression m_re;
     QMutex m_mutex;
     bool m_cancelled = false;
     int m_totalMatches = 0;
     int m_filesWithMatches = 0;
 
+    bool isCancelled();
     void searchFile(const QString &path);
     QStringList collectFiles() const;
 };
@@ -79,6 +81,7 @@ signals:
 private:
     void setupUi();
     void startSearch();
+    void setSearching(bool searching);
     void onResultFound(const FindInFilesResult &result);
     void onProgress(int processed, int total);
     void onFinished(int totalMatches, int filesWithMatches, int elapsedMs);
@@ -86,11 +89,11 @@ private:
     void onItemActivated(QTreeWidgetItem *item, int column);
 
     QLineEdit *m_search = nullptr;
-    QLineEdit *m_replace = nullptr;
     QLineEdit *m_filter = nullptr;
     QToolButton *m_case = nullptr;
     QToolButton *m_word = nullptr;
     QToolButton *m_regex = nullptr;
+    QToolButton *m_openOnly = nullptr;
     QToolButton *m_searchBtn = nullptr;
     QToolButton *m_cancelBtn = nullptr;
     QToolButton *m_closeBtn = nullptr;
@@ -102,5 +105,6 @@ private:
     QStringList m_openFiles;
     FindInFilesWorker *m_worker = nullptr;
     QThread *m_thread = nullptr;
-    QFutureWatcher<void> *m_watcher = nullptr;
+    QHash<QString, QTreeWidgetItem *> m_groups; // path file -> baris judul
+    Theme m_theme = themeManager().theme();
 };

@@ -12,8 +12,6 @@ StatusBar::StatusBar(QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("StatusBar"));
-    // Sama seperti TitleBar: latar kotak di sini akan menutupi sudut bawah jendela
-    // yang membulat, jadi latarnya diserahkan ke MainWindow.
     setFixedHeight(30);
     setAutoFillBackground(true);
 

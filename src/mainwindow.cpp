@@ -2,6 +2,7 @@
 
 #include "icons.h"
 #include "fileio.h"
+#include "sublime_tabbar.h"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -55,10 +56,6 @@
 
 namespace {
 
-constexpr int kResizeMargin = 6;
-// Same window chrome as BeeShell: 6 px transparent edge and 10 px corners.
-constexpr int kWindowMargin = 6;
-constexpr int kWindowRadius = 10;
 constexpr int kMaxRecent = 10;
 constexpr int kDefaultFontSize = 11;
 const int kTabWidths[4] = {2, 3, 4, 8};
@@ -84,6 +81,7 @@ QString qtTranslationCode(Tr::Lang l)
 QString styleSheetFor(const Theme &t)
 {
     QString css = QStringLiteral(R"CSS(
+QWidget#MainWindow { background-color: @background@; }
 QToolTip { background-color: @tooltipBg@; color: @tooltipFg@; border: 1px solid @outline@; padding: 4px 8px; }
 
 QMenu { background-color: @menuBg@; color: @menuFg@; border: 1px solid @outline@; border-radius: 8px; padding: 6px; }
@@ -98,12 +96,6 @@ QToolButton#TitleBtn { background: transparent; border: none; border-radius: 6px
 QToolButton#TitleBtn:hover { background-color: @hover@; }
 QToolButton#TitleBtn:pressed { background-color: @pressed@; }
 QToolButton#TitleBtn::menu-indicator { image: none; }
-
-QTabWidget#TabWidget::pane { border: none; background-color: @editorBg@; }
-QTabBar { background-color: @tabBg@; }
-QTabBar::tab { background-color: @tabBg@; color: @tabFg@; padding: 7px 14px; border: none; border-right: 1px solid @tabBorder@; }
-QTabBar::tab:selected { background-color: @tabActiveBg@; color: @tabActiveFg@; }
-QTabBar::tab:hover:!selected { background-color: @tabHoverBg@; }
 
 QTabWidget#BottomPanel::pane { border: none; border-top: 1px solid @outline@; background-color: @surface@; }
 
@@ -122,6 +114,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 )CSS");
 
     const QList<QPair<QString, QColor>> tokens = {
+        {QStringLiteral("@background@"), t.background},
         {QStringLiteral("@tooltipBg@"), t.tooltipBackground}, {QStringLiteral("@tooltipFg@"), t.tooltipForeground},
         {QStringLiteral("@outline@"), t.outline},             {QStringLiteral("@menuBg@"), t.menuBackground},
         {QStringLiteral("@menuFg@"), t.menuForeground},       {QStringLiteral("@menuSelected@"), t.menuSelected},
@@ -148,19 +141,13 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 // ===========================================================================
 
 MainWindow::MainWindow(QWidget *parent)
-    // FramelessWindowHint seperti hive-qt. Di Wayland hanya hint ini yang membuat
-    // Qt tidak meminta dekorasi server-side dari KWin; CustomizeWindowHint diabaikan
-    // sehingga KWin tetap menggambar titlebar dan sudut membulatnya sendiri.
-    : QWidget(parent, Qt::Window | Qt::FramelessWindowHint)
+    : QWidget(parent, Qt::Window)
 {
     Q_INIT_RESOURCE(resources); // static library: make sure the icon resource is linked in
     setObjectName(QStringLiteral("MainWindow"));
-    // Latar tembus: sudut membulat digambar sendiri dengan tepi transparan.
-    setAttribute(Qt::WA_TranslucentBackground, true);
     setMinimumSize(560, 380);
     resize(1000, 700);
     setAcceptDrops(true);
-    setMouseTracking(true);
     setWindowIcon(QIcon(QStringLiteral(":/bnote.svg")));
 
     loadSettings();
@@ -208,8 +195,6 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
-    if (m_resizeCursorActive)
-        QGuiApplication::restoreOverrideCursor();
     saveSession();
 }
 
@@ -266,8 +251,8 @@ void MainWindow::saveSettings()
     s.setValue(QStringLiteral("lastDir"), m_lastDir);
 
     // Panel visibility and splitter sizes
-    if (m_hSplitter)
-        s.setValue(QStringLiteral("hSplitterState"), m_hSplitter->saveState());
+    if (m_tabWidget && m_tabWidget->splitter())
+        s.setValue(QStringLiteral("hSplitterState"), m_tabWidget->splitter()->saveState());
     if (m_projectSidebar)
         s.setValue(QStringLiteral("sidebarVisible"), m_projectSidebar->isVisible());
     if (m_projectSidebar && m_projectSidebar->isVisible())
@@ -817,6 +802,15 @@ void MainWindow::createActions()
     connect(m_actShortcuts, &QAction::triggered, this, &MainWindow::showShortcutsDialog);
     m_actDiagnostics = makeAction("Diagnostics");
     connect(m_actDiagnostics, &QAction::triggered, this, &MainWindow::showDiagnosticsDialog);
+
+    addAction(m_actNew);
+    addAction(m_actOpen);
+    addAction(m_actSave);
+    addAction(m_actSaveAs);
+    addAction(m_actSaveAll);
+    addAction(m_actPrint);
+    addAction(m_actCloseTab);
+    addAction(m_actQuit);
 }
 
 void MainWindow::createMenus()
@@ -1003,32 +997,30 @@ void MainWindow::createMenus()
 void MainWindow::createUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(kWindowMargin, kWindowMargin, kWindowMargin, kWindowMargin);
+    root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    m_titleBar = new TitleBar(this);
-    m_titleBar->addLeft(m_actNew);
-    m_titleBar->addLeft(m_actOpen);
-    m_titleBar->addLeft(m_actSave);
-    m_titleBar->addLeftSpacing(10);
-    m_titleBar->addLeft(m_actUndo);
-    m_titleBar->addLeft(m_actRedo);
-    m_titleBar->addRight(m_actFind);
-    connect(m_titleBar, &TitleBar::maximizeToggleRequested, this, [this] { toggleMaximize(); });
-    root->addWidget(m_titleBar);
-
     // Global tab bar (Sublime Text style)
-    m_tabWidget = new QTabWidget(this);
-    m_tabWidget->setObjectName(QStringLiteral("TabWidget"));
-    m_tabWidget->setDocumentMode(true);
-    m_tabWidget->setMovable(true);
-    m_tabWidget->setTabsClosable(true);
-    m_tabWidget->setElideMode(Qt::ElideRight);
-    m_tabWidget->tabBar()->setExpanding(false);
-    m_tabWidget->tabBar()->setDrawBase(false);
-    m_tabWidget->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_projectSidebar = new ProjectSidebar(this);
+    m_projectSidebar->setMinimumWidth(180);
+    m_projectSidebar->setMaximumWidth(500);
+    connect(m_projectSidebar, &ProjectSidebar::fileOpened, this, &MainWindow::openFile);
+    connect(m_projectSidebar, &ProjectSidebar::folderOpened, this, [this](const QString &path) {
+        m_projectSidebar->setRootPath(path);
+    });
+    connect(m_projectSidebar, &ProjectSidebar::closeRequested, this, [this] {
+        m_projectSidebar->setVisible(false);
+        m_actToggleProjectSidebar->setChecked(false);
+    });
 
-    connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int idx) {
+    m_minimap = new Minimap(nullptr, this);
+    m_minimap->setMinimumWidth(120);
+
+    m_tabWidget = new SublimeTabWidget(this, &m_theme, m_projectSidebar, m_minimap);
+    m_tabWidget->setObjectName(QStringLiteral("TabWidget"));
+    auto *tabBar = qobject_cast<SublimeTabBar *>(m_tabWidget->tabBar());
+
+    connect(m_tabWidget, &SublimeTabWidget::currentChanged, this, [this](int idx) {
         if (idx >= 0 && idx < m_tabWidget->count()) {
             Editor *e = qobject_cast<Editor *>(m_tabWidget->widget(idx));
             if (e) {
@@ -1038,10 +1030,8 @@ void MainWindow::createUi()
                 updateActionStates();
                 if (m_findBar->isVisible())
                     updateMatchInfo();
-                // Update minimap
                 if (m_minimap)
                     m_minimap->setEditor(e);
-                // Update build panel current file
                 if (m_buildPanel && e && !e->filePath.isEmpty()) {
                     m_buildPanel->setProjectRoot(QFileInfo(e->filePath).absolutePath());
                     m_buildPanel->setCurrentFile(e->filePath, syntaxName(e->syntax()));
@@ -1050,7 +1040,7 @@ void MainWindow::createUi()
         }
     });
 
-    connect(m_tabWidget, &QTabWidget::tabCloseRequested, this, [this](int idx) {
+    connect(tabBar, &QTabBar::tabCloseRequested, this, [this](int idx) {
         Editor *e = qobject_cast<Editor *>(m_tabWidget->widget(idx));
         if (e)
             closeEditor(e);
@@ -1080,41 +1070,7 @@ void MainWindow::createUi()
         menu.exec(m_tabWidget->tabBar()->mapToGlobal(pos));
     });
 
-    // Main horizontal splitter: sidebar | tab widget (tab bar + editors) | minimap
-    m_hSplitter = new QSplitter(Qt::Horizontal, this);
-    m_hSplitter->setObjectName(QStringLiteral("HSplitter"));
-    m_hSplitter->setChildrenCollapsible(false);
-    m_hSplitter->setHandleWidth(1);
-
-    // Project sidebar (left)
-    m_projectSidebar = new ProjectSidebar(this);
-    m_projectSidebar->setMinimumWidth(180);
-    m_projectSidebar->setMaximumWidth(500);
-    connect(m_projectSidebar, &ProjectSidebar::fileOpened, this, &MainWindow::openFile);
-    connect(m_projectSidebar, &ProjectSidebar::folderOpened, this, [this](const QString &path) {
-        m_projectSidebar->setRootPath(path);
-    });
-    connect(m_projectSidebar, &ProjectSidebar::closeRequested, this, [this] {
-        m_projectSidebar->setVisible(false);
-        m_actToggleProjectSidebar->setChecked(false);
-    });
-    m_hSplitter->addWidget(m_projectSidebar);
-
-    // Editor area (center): the tab widget owns the editors. An editor can only have
-    // one parent, so it must not be added to a second container as well.
-    m_hSplitter->addWidget(m_tabWidget);
-
-    // Minimap (right)
-    m_minimap = new Minimap(nullptr, this);
-    m_minimap->setMinimumWidth(120);
-    m_hSplitter->addWidget(m_minimap);
-
-    m_hSplitter->setStretchFactor(0, 0);
-    m_hSplitter->setStretchFactor(1, 1);
-    m_hSplitter->setStretchFactor(2, 0);
-
-    root->addWidget(m_hSplitter, 1);
-
+    root->addWidget(m_tabWidget, 1);
     // Bottom panel (Output, Errors, Find Results)
     m_bottomPanel = new QTabWidget(this);
     m_bottomPanel->setObjectName(QStringLiteral("BottomPanel"));
@@ -1202,7 +1158,7 @@ void MainWindow::createUi()
 
     // Restore splitter state
     if (!m_hSplitterState.isEmpty())
-        m_hSplitter->restoreState(m_hSplitterState);
+        m_tabWidget->splitter()->restoreState(m_hSplitterState);
 
     // Apply saved visibility
     m_projectSidebar->setVisible(m_sidebarVisible);
@@ -1213,10 +1169,10 @@ void MainWindow::createUi()
 
     // Set sidebar width if saved
     if (m_sidebarVisible && m_sidebarWidth > 0) {
-        QList<int> sizes = m_hSplitter->sizes();
+        QList<int> sizes = m_tabWidget->splitter()->sizes();
         if (sizes.size() >= 2) {
             sizes[0] = m_sidebarWidth;
-            m_hSplitter->setSizes(sizes);
+            m_tabWidget->splitter()->setSizes(sizes);
         }
     }
 
@@ -1688,8 +1644,6 @@ void MainWindow::applyTheme()
         if (!n.isEmpty())
             a->setIcon(Icons::make(n, iconColor));
     }
-    m_titleBar->setColors(m_theme.titleBarForeground, m_theme.onSurfaceVariant);
-
     // Apply theme to all editors
     for (int i = 0; i < m_tabWidget->count(); ++i) {
         Editor *e = qobject_cast<Editor *>(m_tabWidget->widget(i));
@@ -1708,10 +1662,6 @@ void MainWindow::applyTheme()
     m_findInFilesPanel->applyTheme(m_theme);
     m_buildPanel->applyTheme(m_theme);
     m_preferencesDialog->applyTheme(m_theme);
-
-    // Update window icon colors for window controls
-    if (m_titleBar)
-        m_titleBar->updateWindowControls();
 
     update();
 }
@@ -1978,6 +1928,12 @@ bool MainWindow::maybeSave(Editor *e)
     return choice == 1;
 }
 
+void MainWindow::saveCurrent()
+{
+    if (auto *e = current())
+        saveEditor(e, false);
+}
+
 bool MainWindow::saveEditor(Editor *e, bool saveAs)
 {
     QString path = e->filePath;
@@ -2097,11 +2053,8 @@ void MainWindow::updateTabTitle(Editor *e)
 {
     int idx = m_tabWidget->indexOf(e);
     if (idx >= 0) {
-        QString name = displayName(e);
-        name.replace(QLatin1Char('&'), QStringLiteral("&&"));
-        if (e->document()->isModified())
-            name.prepend(QStringLiteral("\u25CF "));
-        m_tabWidget->setTabText(idx, name);
+        m_tabWidget->setTabText(idx, displayName(e));
+        m_tabWidget->setTabModified(idx, e->document()->isModified());
         m_tabWidget->setTabToolTip(idx, e->filePath.isEmpty() ? displayName(e) : e->filePath);
     }
 }
@@ -2129,15 +2082,11 @@ void MainWindow::updateTitle()
 {
     Editor *e = current();
     if (!e) {
-        m_titleBar->setTitle(QStringLiteral("bNote"), QString(), QString());
         setWindowTitle(QStringLiteral("bNote"));
         return;
     }
     const QString name = displayName(e);
     const bool mod = e->document()->isModified();
-    const QString sub = e->filePath.isEmpty() ? QString() : prettyDir(QFileInfo(e->filePath).absolutePath());
-    m_titleBar->setTitle((mod ? QStringLiteral("\u25CF ") : QString()) + name, sub,
-                         e->filePath.isEmpty() ? name : e->filePath);
     setWindowTitle((mod ? QStringLiteral("*") : QString()) + name + QStringLiteral(" \u2014 bNote"));
 }
 
@@ -2341,13 +2290,13 @@ void MainWindow::toggleProjectSidebar()
     }
 
     m_projectSidebar->setVisible(true);
-    QList<int> sizes = m_hSplitter->sizes();
+    QList<int> sizes = m_tabWidget->splitter()->sizes();
     if (sizes.size() >= 2) {
         const int w = m_sidebarWidth > 0 ? m_sidebarWidth : 250;
         const int delta = w - sizes[0];
         sizes[0] = w;
         sizes[1] = qMax(100, sizes[1] - delta);
-        m_hSplitter->setSizes(sizes);
+        m_tabWidget->splitter()->setSizes(sizes);
     }
 }
 
@@ -2478,60 +2427,6 @@ void MainWindow::showAbout()
                            .arg(QStringLiteral(BNOTE_VERSION), TR("A simple, fast text editor for B-OS.")));
 }
 
-// ===========================================================================
-// frameless window behaviour
-// ===========================================================================
-
-void MainWindow::toggleMaximize()
-{
-    if (isMaximized())
-        showNormal();
-    else
-        showMaximized();
-}
-
-Qt::Edges MainWindow::edgesAt(const QPoint &local) const
-{
-    Qt::Edges e;
-    if (local.x() < kResizeMargin)
-        e |= Qt::LeftEdge;
-    if (local.x() >= width() - kResizeMargin)
-        e |= Qt::RightEdge;
-    if (local.y() < kResizeMargin)
-        e |= Qt::TopEdge;
-    if (local.y() >= height() - kResizeMargin)
-        e |= Qt::BottomEdge;
-    return e;
-}
-
-void MainWindow::updateResizeCursor(Qt::Edges edges)
-{
-    if (!edges) {
-        if (m_resizeCursorActive) {
-            QGuiApplication::restoreOverrideCursor();
-            m_resizeCursorActive = false;
-        }
-        return;
-    }
-    Qt::CursorShape shape = Qt::SizeHorCursor;
-    const bool h = edges & (Qt::LeftEdge | Qt::RightEdge);
-    const bool v = edges & (Qt::TopEdge | Qt::BottomEdge);
-    if (h && v)
-        shape = ((edges & Qt::LeftEdge) && (edges & Qt::TopEdge)) || ((edges & Qt::RightEdge) && (edges & Qt::BottomEdge))
-                    ? Qt::SizeFDiagCursor
-                    : Qt::SizeBDiagCursor;
-    else if (v)
-        shape = Qt::SizeVerCursor;
-
-    if (!m_resizeCursorActive) {
-        QGuiApplication::setOverrideCursor(shape);
-        m_resizeCursorActive = true;
-    } else if (shape != m_resizeCursorShape) {
-        QGuiApplication::changeOverrideCursor(shape);
-    }
-    m_resizeCursorShape = shape;
-}
-
 bool MainWindow::eventFilter(QObject *obj, QEvent *ev)
 {
     auto *w = qobject_cast<QWidget *>(obj);
@@ -2557,77 +2452,15 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *ev)
             }
         }
     }
-
-    switch (ev->type()) {
-    case QEvent::MouseMove:
-    case QEvent::MouseButtonPress: {
-        auto *me = static_cast<QMouseEvent *>(ev);
-        if (isMaximized() || isFullScreen()) {
-            updateResizeCursor(Qt::Edges());
-            break;
-        }
-        const Qt::Edges edges = edgesAt(mapFromGlobal(me->globalPosition().toPoint()));
-        if (ev->type() == QEvent::MouseMove) {
-            if (!(me->buttons() & Qt::LeftButton))
-                updateResizeCursor(edges);
-        } else if (edges && me->button() == Qt::LeftButton) {
-            if (QWindow *wh = windowHandle())
-                wh->startSystemResize(edges);
-            return true;
-        }
-
-        break;
-    }
-    case QEvent::Leave:
-        if (obj == this)
-            updateResizeCursor(Qt::Edges());
-        break;
-    default:
-        break;
-    }
     return QWidget::eventFilter(obj, ev);
 }
 
 void MainWindow::changeEvent(QEvent *e)
 {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::WindowStateChange && m_titleBar) {
-        const bool max = isMaximized() || isFullScreen();
-        if (layout()) {
-            const int m = max ? 0 : kWindowMargin;
-            layout()->setContentsMargins(m, m, m, m);
-        }
-        update();
-    } else if (e->type() == QEvent::ActivationChange && isActiveWindow() && !m_pendingExternal.isEmpty()) {
+    if (e->type() == QEvent::ActivationChange && isActiveWindow() && !m_pendingExternal.isEmpty()) {
         QTimer::singleShot(0, this, [this] { processExternalChanges(); });
     }
-}
-
-void MainWindow::paintEvent(QPaintEvent *)
-{
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-
-    if (isMaximized() || isFullScreen()) {
-        p.fillRect(rect(), m_theme.background);
-        return;
-    }
-
-    // Empat sudut membulat seperti hive-qt. Tepi 1 px diisi sebagai pita antara
-    // path luar dan path dalam, supaya tebalnya rata di sisi lurus maupun busur
-    // (pen stroke pada busur jadi setengah transparan dan tampak berundak).
-    // Digambar langsung, bukan lewat cache pixmap, agar ikut device pixel ratio
-    // (skala pecahan Wayland) dan tidak memakai bingkai lama saat jendela dipindah
-    // ke layar dengan skala berbeda.
-    auto rounded = [](const QRectF &box, qreal r) {
-        QPainterPath path;
-        path.addRoundedRect(box, r, r);
-        return path;
-    };
-    const QRectF frame = QRectF(rect()).adjusted(kWindowMargin, kWindowMargin,
-                                                  -kWindowMargin, -kWindowMargin);
-    p.fillPath(rounded(frame, kWindowRadius), m_theme.windowBorder);
-    p.fillPath(rounded(frame.adjusted(1, 1, -1, -1), kWindowRadius - 1), m_theme.background);
 }
 
 void MainWindow::closeEvent(QCloseEvent *e)
@@ -2718,7 +2551,7 @@ void MainWindow::setupFindInFiles()
 {
     // m_findInFilesPanel is created in createUi()
     // Connect to editor changes to update open files list
-    connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
+    connect(m_tabWidget, &SublimeTabWidget::currentChanged, this, [this](int) {
         if (m_findInFilesPanel) {
             QStringList openFiles;
             for (int i = 0; i < m_tabWidget->count(); ++i) {
@@ -2772,7 +2605,7 @@ void MainWindow::setupBuildSystem()
     // m_buildPanel is created in createUi() as part of bottom panel
     // m_buildBar is created in createUi()
     // Connect to editor changes to update build context
-    connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
+    connect(m_tabWidget, &SublimeTabWidget::currentChanged, this, [this](int) {
         if (m_buildPanel) {
             Editor *e = current();
             if (e && !e->filePath.isEmpty()) {

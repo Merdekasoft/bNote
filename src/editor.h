@@ -207,6 +207,7 @@ private:
 
     // --- code folding ---
     void recalculateFolds();
+    void setBlockRangeVisible(int startLine, int endLine, bool visible);
     void foldAtLine(int line);
     void unfoldAtLine(int line);
     void toggleFoldAtLine(int line);

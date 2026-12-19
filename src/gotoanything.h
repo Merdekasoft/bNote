@@ -8,14 +8,13 @@
 
 #include "theme.h"
 class QLineEdit;
-class QLabel;
 
 struct GotoItem {
     enum Type { File, OpenFile, Line, Symbol, Search };
     Type type = File;
     QString path;
-    QString displayName;
-    QString preview;
+    QString displayName;   // nama file
+    QString preview;       // folder (relatif terhadap project), ditampilkan redup
     int line = 0;
     int column = 0;
 };
@@ -46,15 +45,16 @@ private:
     void populateList(const QString &filter);
     int fuzzyScore(const QString &haystack, const QString &needle) const;
     void scanProject();
+    void rebuildItems();
     void activateCurrent();
-    void updatePreview(const QModelIndex &index);
+    void updateListHeight();
 
     QLineEdit *m_input = nullptr;
     QListView *m_list = nullptr;
-    QLabel *m_preview = nullptr;
     QStandardItemModel *m_model = nullptr;
     QString m_projectRoot;
     QStringList m_openFiles;
+    QStringList m_projectFiles;
     QList<GotoItem> m_items;
     QFileSystemWatcher m_watcher;
 };

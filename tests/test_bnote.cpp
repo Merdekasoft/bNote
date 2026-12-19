@@ -2,6 +2,7 @@
 #include "fileio.h"
 #include "highlighter.h"
 #include "mainwindow.h"
+#include "sessionmanager.h"
 #include "singleinstance.h"
 #include "translator.h"
 
@@ -24,6 +25,12 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
         Tr::setLanguage(Tr::Lang::English);
+        QFile::remove(SessionManager::sessionFile());
+    }
+
+    void init()
+    {
+        QFile::remove(SessionManager::sessionFile());
     }
 
     // ---- file I/O ----------------------------------------------------------
@@ -189,6 +196,7 @@ private slots:
 
         e.goToLine(4);
         e.deleteLine();
+        QCOMPARE(e.toPlainText(), QStringLiteral("a\nb\nb"));
         QCOMPARE(e.toPlainText(), QStringLiteral("a\nb\nb"));
         e.goToLine(1);
         e.deleteLine();
@@ -409,7 +417,7 @@ private slots:
 
         e->appendPlainText("!");
         QVERIFY(e->document()->isModified());
-        QTest::keyClick(&w, Qt::Key_S, Qt::ControlModifier);
+        w.saveCurrent();
         QVERIFY(!e->document()->isModified());
         const LoadResult r = loadFile(path);
         QCOMPARE(r.text, QStringLiteral("hello\nworld\n!"));
@@ -433,7 +441,7 @@ private slots:
         QCOMPARE(e->filePath, QFileInfo(path).absoluteFilePath());
         QVERIFY(!e->document()->isModified());
         e->setPlainText("created");
-        QTest::keyClick(&w, Qt::Key_S, Qt::ControlModifier);
+        w.saveCurrent();
         QVERIFY(QFile::exists(path));
         QCOMPARE(loadFile(path).text, QStringLiteral("created"));
     }

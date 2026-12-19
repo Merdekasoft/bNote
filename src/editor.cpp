@@ -20,11 +20,11 @@
 #include <QUrl>
 
 namespace {
-// Gutter geometry. Line numbers are right-aligned with 8px padding on both
+// Gutter geometry (compact, Sublime-like). Line numbers are right-aligned with 6px padding on both
 // sides; bookmarks get their own column and folding has a separate widget.
-constexpr int kGutterPadding = 8;
-constexpr int kGutterBookmarkWidth = 8;
-constexpr int kGutterFoldWidth = 16;
+constexpr int kGutterPadding = 6;
+constexpr int kGutterBookmarkWidth = 6;
+constexpr int kGutterFoldWidth = 12;
 } // namespace
 
 class FoldMarker : public QWidget
@@ -88,12 +88,27 @@ protected:
 
     void mousePressEvent(QMouseEvent *e) override
     {
-        if (e->button() != Qt::LeftButton || !m_editor)
+        if (e->button() != Qt::LeftButton || !m_editor || !m_editor->m_codeFolding)
             return;
 
-        const int line = m_editor->cursorForPosition(QPoint(0, int(e->position().y()))).blockNumber();
-        if (m_editor->m_foldMap.contains(line) && m_editor->m_foldMap.value(line).startLine == line) {
-            m_editor->toggleFoldAtLine(line);
+        const int clickY = int(e->position().y());
+        QTextBlock block = m_editor->firstVisibleBlock();
+        int blockNumber = block.blockNumber();
+        int top = qRound(m_editor->blockBoundingGeometry(block).translated(m_editor->contentOffset()).top());
+        int bottom = top + qRound(m_editor->blockBoundingRect(block).height());
+
+        while (block.isValid() && top <= m_editor->viewport()->height()) {
+            if (block.isVisible() && clickY >= top && clickY < bottom) {
+                auto it = m_editor->m_foldMap.constFind(blockNumber);
+                if (it != m_editor->m_foldMap.constEnd() && it.value().startLine == blockNumber) {
+                    m_editor->toggleFoldAtLine(blockNumber);
+                }
+                break;
+            }
+            block = block.next();
+            top = bottom;
+            bottom = top + qRound(m_editor->blockBoundingRect(block).height());
+            ++blockNumber;
         }
     }
 
@@ -1463,22 +1478,35 @@ QVector<FoldRegion> Editor::computeFoldRegions() const
     return regions;
 }
 
+void Editor::setBlockRangeVisible(int startLine, int endLine, bool visible)
+{
+    if (startLine > endLine)
+        return;
+
+    QTextBlock block = document()->findBlockByNumber(startLine);
+    for (int i = startLine; i <= endLine && block.isValid(); ++i) {
+        block.setVisible(visible);
+        if (block.layout())
+            block.setLineCount(visible ? qMax(1, block.layout()->lineCount()) : 0);
+        block = block.next();
+    }
+
+    document()->markContentsDirty(
+        document()->findBlockByNumber(startLine).position(),
+        document()->findBlockByNumber(qMin(endLine, blockCount() - 1)).position()
+            - document()->findBlockByNumber(startLine).position() + 1);
+    viewport()->update();
+    m_lineArea->update();
+    m_foldMarker->update();
+}
+
 void Editor::foldAtLine(int line)
 {
     if (m_foldMap.contains(line)) {
         FoldRegion &region = m_foldMap[line];
         if (!region.folded) {
             region.folded = true;
-            // Hide lines
-            QTextCursor c(document()->findBlockByNumber(region.startLine + 1));
-            for (int i = region.startLine + 1; i <= region.endLine; ++i) {
-                c.movePosition(QTextCursor::StartOfBlock);
-                c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-                QTextBlockFormat fmt = c.blockFormat();
-                fmt.setProperty(QTextFormat::UserProperty, true);
-                c.mergeBlockFormat(fmt);
-                c.movePosition(QTextCursor::NextBlock);
-            }
+            setBlockRangeVisible(region.startLine + 1, region.endLine, false);
             m_foldMarker->update();
         }
     }
@@ -1490,16 +1518,7 @@ void Editor::unfoldAtLine(int line)
         FoldRegion &region = m_foldMap[line];
         if (region.folded) {
             region.folded = false;
-            // Show lines
-            QTextCursor c(document()->findBlockByNumber(region.startLine + 1));
-            for (int i = region.startLine + 1; i <= region.endLine; ++i) {
-                c.movePosition(QTextCursor::StartOfBlock);
-                c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-                QTextBlockFormat fmt = c.blockFormat();
-                fmt.setProperty(QTextFormat::UserProperty, false);
-                c.mergeBlockFormat(fmt);
-                c.movePosition(QTextCursor::NextBlock);
-            }
+            setBlockRangeVisible(region.startLine + 1, region.endLine, true);
             m_foldMarker->update();
         }
     }
@@ -2018,9 +2037,9 @@ QString Editor::getLineText(int line) const
 
 int Editor::lineNumberAreaWidth() const
 {
-    const int digits = qMax(3, QString::number(qMax(1, blockCount())).size());
+    const int digits = qMax(2, QString::number(qMax(1, blockCount())).size());
     const int digitWidth = fontMetrics().horizontalAdvance(QLatin1Char('9'));
-    // 8px padding each side + bookmark column + digits.
+    // 6px padding each side + bookmark column + digits (minimum 2).
     return kGutterPadding * 2 + kGutterBookmarkWidth + digitWidth * digits;
 }
 
@@ -2045,7 +2064,7 @@ void Editor::lineNumberAreaPaintEvent(QPaintEvent *event)
             if (m_bookmarks.contains(blockNumber)) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(m_theme.primary);
-                const int dot = 6;
+                const int dot = 5;
                 const QRect dotRect(kGutterPadding + (kGutterBookmarkWidth - dot) / 2,
                                     top + (rowHeight - dot) / 2, dot, dot);
                 painter.drawRoundedRect(dotRect, 2, 2);
@@ -2265,8 +2284,35 @@ void Editor::deleteLine()
     if (isReadOnly())
         return;
     QTextCursor cursor = textCursor();
-    cursor.select(QTextCursor::LineUnderCursor);
-    cursor.removeSelectedText();
+    const int line = cursor.blockNumber();
+    QTextBlock block = document()->findBlockByNumber(line);
+    if (!block.isValid())
+        return;
+
+    QTextCursor bc(document());
+    if (block.next().isValid()) {
+        bc.setPosition(block.position());
+        bc.setPosition(block.position() + block.text().length() + 1,
+                       QTextCursor::KeepAnchor);
+    } else if (line > 0) {
+        const int start = block.position() - 1;
+        const int end = block.position() + block.text().length();
+        bc.setPosition(start);
+        bc.setPosition(end, QTextCursor::KeepAnchor);
+    } else {
+        bc.setPosition(block.position());
+        bc.setPosition(block.position() + block.text().length());
+    }
+    bc.removeSelectedText();
+
+    QTextBlock newBlock = document()->findBlockByNumber(line);
+    if (!newBlock.isValid())
+        newBlock = document()->lastBlock();
+    if (newBlock.isValid()) {
+        QTextCursor nc(newBlock);
+        nc.movePosition(QTextCursor::StartOfLine);
+        setTextCursor(nc);
+    }
 }
 
 void Editor::duplicateLine()
@@ -2328,37 +2374,38 @@ void Editor::sortLines()
     if (isReadOnly())
         return;
     QTextCursor cursor = textCursor();
-    if (!cursor.hasSelection())
-        return;
-
-    int selStart = cursor.selectionStart();
-    int selEnd = cursor.selectionEnd();
-    QTextCursor startCursor(document());
-    startCursor.setPosition(selStart);
-    QTextCursor endCursor(document());
-    endCursor.setPosition(selEnd);
-    int startLine = startCursor.blockNumber();
-    int endLine = endCursor.blockNumber();
+    int startLine, endLine;
+    if (cursor.hasSelection()) {
+        int selStart = cursor.selectionStart();
+        int selEnd = cursor.selectionEnd();
+        QTextCursor startCursor(document());
+        startCursor.setPosition(selStart);
+        QTextCursor endCursor(document());
+        endCursor.setPosition(selEnd);
+        startLine = startCursor.blockNumber();
+        endLine = endCursor.blockNumber();
+    } else {
+        startLine = 0;
+        endLine = document()->blockCount() - 1;
+    }
 
     QStringList lines;
-    for (int i = startLine; i <= endLine; ++i) {
+    for (int i = startLine; i <= endLine; ++i)
         lines << document()->findBlockByNumber(i).text();
-    }
     std::sort(lines.begin(), lines.end());
 
+    QTextBlock firstBlock = document()->findBlockByNumber(startLine);
+    QTextBlock lastBlock = document()->findBlockByNumber(endLine);
+    if (!firstBlock.isValid() || !lastBlock.isValid())
+        return;
+
     cursor.beginEditBlock();
-    QTextCursor bc(document()->findBlockByNumber(startLine));
-    bc.movePosition(QTextCursor::StartOfLine);
-    for (int i = startLine; i <= endLine; ++i) {
-        QTextBlock block = document()->findBlockByNumber(i);
-        QTextCursor lineCursor(block);
-        lineCursor.select(QTextCursor::LineUnderCursor);
-        lineCursor.removeSelectedText();
-        if (i == endLine)
-            lineCursor.insertText(lines[i - startLine]);
-        else
-            lineCursor.insertText(lines[i - startLine] + QChar('\n'));
-    }
+    cursor.setPosition(firstBlock.position());
+    cursor.setPosition(lastBlock.position() + lastBlock.text().length(),
+                      QTextCursor::KeepAnchor);
+    cursor.removeSelectedText();
+    cursor.insertText(lines.join(QChar('\n')));
+    cursor.setPosition(firstBlock.position());
     cursor.endEditBlock();
 }
 
